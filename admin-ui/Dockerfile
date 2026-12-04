@@ -9,7 +9,7 @@ COPY admin-ui/ ./
 RUN if [ "$RUN_TESTS" = "true" ]; then CI=1 node ./scripts/run-vitest.mjs run --pool threads --maxWorkers=1; fi
 RUN npm run build
 
-FROM nginx:1.31.9-alpine
+FROM nginx:1.31.10-alpine
 RUN apk upgrade --no-cache
 COPY admin-ui/nginx-main.conf /etc/nginx/nginx.conf
 COPY admin-ui/nginx.conf /etc/nginx/conf.d/default.conf
