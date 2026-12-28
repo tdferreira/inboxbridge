@@ -12,6 +12,18 @@ permissions:
   contents: read
 
 jobs:
+  storage:
+    name: PostgreSQL 16 to 18 storage check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run isolated storage upgrade
+        run: bash scripts/validation/test-postgres18-compose.sh --database-only
+
   build:
     # Keep this exact check name aligned with main's existing protection rules.
     name: .github/workflows/build.yml

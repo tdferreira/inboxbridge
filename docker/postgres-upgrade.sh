@@ -19,7 +19,9 @@ sql() {
   gosu postgres psql -X -qAt -v ON_ERROR_STOP=1 "$@"
 }
 manifest() {
-  sql -f /opt/bridge/postgres-manifest.sql | sha256sum
+  # A private deployment checkout may be readable only by the container's
+  # root user. Pass the file on stdin so psql itself still runs as postgres.
+  sql < /opt/bridge/postgres-manifest.sql | sha256sum
 }
 
 phase=$1

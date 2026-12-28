@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 # Exercise the candidate default on disposable data only. No operator Compose
 # files, environment files, ports, container names or volumes are reused.
-set -euo pipefail
+set -Eeuo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
-: "${BACKEND_IMAGE:?Set the local test backend image}"
-: "${FRONTEND_IMAGE:?Set the local test frontend image}"
-: "${LEGACY_DUMP:?Provide the synthetic V45 dump from PostgresUpgradeTest}"
-[[ -s $LEGACY_DUMP ]] || exit 1
+mode=${1:-full}
+case "$mode" in
+  full)
+    : "${BACKEND_IMAGE:?Set the local test backend image}"
+    : "${FRONTEND_IMAGE:?Set the local test frontend image}"
+    : "${LEGACY_DUMP:?Provide the synthetic V45 dump from PostgresUpgradeTest}"
+    [[ -s $LEGACY_DUMP ]] || exit 1 ;;
+  --database-only) ;;
+  *) exit 2 ;;
+esac
 umask 077
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/inboxbridge-transition.XXXXXXXX")
-cp "$LEGACY_DUMP" "$scratch/fixture.dump"
+if [[ $mode == full ]]; then cp "$LEGACY_DUMP" "$scratch/fixture.dump"; fi
 cp -R "$root/docker" "$scratch/docker"
 cd "$scratch"
 unset COMPOSE_FILE COMPOSE_ENV_FILES INBOXBRIDGE_REQUIRE_EXISTING_DATABASE INBOXBRIDGE_POSTGRES18_VOLUME
@@ -31,6 +37,11 @@ cleanup() {
   rm -rf -- "$scratch"
 }
 trap cleanup EXIT
+report_failure() {
+  echo "Disposable Compose rehearsal failed at line $1" >&2
+  docker compose logs --tail 40 postgres-export postgres-restore postgres >&2 || true
+}
+trap 'report_failure "$LINENO"' ERR
 write_settings() {
 cat > .env <<ENV
 PUBLIC_HOSTNAME=localhost
@@ -67,8 +78,19 @@ source_digest() {
     postgres:16.16 bash -euo pipefail -c 'cd /original; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum'
 }
 docker compose up -d --wait postgres
-docker compose exec -T postgres pg_restore --single-transaction --exit-on-error --no-owner \
-  -U inboxbridge -d inboxbridge < fixture.dump
+if [[ $mode == full ]]; then
+  docker compose exec -T postgres pg_restore --single-transaction --exit-on-error --no-owner \
+    -U inboxbridge -d inboxbridge < fixture.dump
+else
+  sql <<'SQL'
+CREATE TABLE app_user (id bigserial PRIMARY KEY, username text);
+INSERT INTO app_user (username) VALUES ('fixture');
+CREATE TABLE imported_message (id bigserial PRIMARY KEY);
+INSERT INTO imported_message DEFAULT VALUES;
+CREATE TABLE flyway_schema_history (version text, success boolean);
+INSERT INTO flyway_schema_history VALUES ('45', true);
+SQL
+fi
 [[ $(sql -c 'SELECT max(version::int) FROM flyway_schema_history') == 45 ]] || exit 1
 sql <<'SQL'
 CREATE TABLE transition_probe (id bigserial PRIMARY KEY, payload bytea);
@@ -84,13 +106,16 @@ prepare_candidate() {
 cp "$root/docker-compose.yml" base.yml
 docker compose -f base.yml -f "$root/scripts/validation/compose.postgres18-candidate.yaml" \
   config --format json > candidate.json
-python3 - <<'PY'
-import json, os
+python3 - "$mode" <<'PY'
+import json, os, sys
 from pathlib import Path
 config = json.loads(Path('candidate.json').read_text())
 for service in config['services'].values():
     service.pop('container_name', None)
 for name, image in [('inboxbridge', 'BACKEND_IMAGE'), ('inboxbridge-admin', 'FRONTEND_IMAGE')]:
+    if sys.argv[1] == '--database-only':
+        del config['services'][name]
+        continue
     app = config['services'][name]
     app.pop('build')
     app.pop('ports', None)
@@ -98,12 +123,26 @@ for name, image in [('inboxbridge', 'BACKEND_IMAGE'), ('inboxbridge-admin', 'FRO
     app['pull_policy'] = 'never'
 # Only synthetic sessions are traced. Check the server's selected key share
 # before making any other connections to this backend.
-config['services']['inboxbridge']['environment']['JAVA_TOOL_OPTIONS'] = '-Djavax.net.debug=ssl:handshake'
+if sys.argv[1] == 'full':
+    config['services']['inboxbridge']['environment']['JAVA_TOOL_OPTIONS'] = '-Djavax.net.debug=ssl:handshake'
 Path('docker-compose.yml').write_text(json.dumps(config))
 PY
 }
 prepare_candidate
 docker compose down && docker compose up -d
+if [[ $mode == --database-only ]]; then
+  for attempt in {1..60}; do
+    if [[ $(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q postgres)") == healthy ]]; then break; fi
+    sleep 2
+  done
+  test "$(sql -c 'SELECT username FROM app_user')" = fixture
+  test "$(sql -c 'SELECT count(*) FROM imported_message')" = 1
+  test "$(sql -c "SELECT encode(payload,'hex') FROM transition_probe")" = 000102ff
+  test "$(sql -c "SELECT current_setting('server_version_num')::int / 10000")" = 18
+  test "$(source_digest)" = "$before"
+  echo 'Isolated PostgreSQL transfer preserved the original cluster and the test records.'
+  exit 0
+fi
 verify() {
   local expected=$1
   for attempt in {1..90}; do
