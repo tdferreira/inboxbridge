@@ -78,6 +78,9 @@ YAML
 sql() {
   docker compose exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U inboxbridge -d inboxbridge "$@"
 }
+check_transport() {
+  docker compose exec -T postgres sh -s < "$root/scripts/security/test-postgres-tls.sh"
+}
 source_digest() {
   docker volume inspect "${project}_postgres_data" >/dev/null
   docker run --rm --network none --mount "type=volume,source=${project}_postgres_data,target=/original,readonly,volume-nocopy" \
@@ -143,6 +146,7 @@ if [[ $mode == --database-only ]]; then
     if [[ $(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q postgres)") == healthy ]]; then break; fi
     sleep 2
   done
+  check_transport
   test "$(sql -c 'SELECT username FROM app_user')" = fixture
   test "$(sql -c 'SELECT count(*) FROM imported_message')" = 1
   test "$(sql -c "SELECT encode(payload,'hex') FROM transition_probe")" = 000102ff
@@ -173,6 +177,7 @@ verify() {
   [[ $(sql -c "SELECT string_agg(encode(payload,'hex'), ',' ORDER BY id) FROM transition_probe") == "$expected" ]] || exit 1
   [[ $(source_digest) == "$before" ]] || exit 1
   docker compose logs --no-color --no-log-prefix inboxbridge | python3 "$root/scripts/validation/check-jdbc-handshake.py"
+  check_transport
   docker compose exec -T postgres sh -s < "$root/scripts/security/test-post-quantum.sh"
   docker compose exec -T postgres bash -euo pipefail -c '
     printf "GET /api/health/summary HTTP/1.1\r\nHost: inboxbridge-admin\r\nConnection: close\r\n\r\n" |
@@ -227,7 +232,9 @@ echo 'PostgreSQL 16 to 18 plain Compose upgrade, JDBC hybrid TLS, restart, origi
   [[ $(sql -c 'SHOW server_version_num') == 18???? ]] || exit 1
   initial=$(sql -c "SELECT user_handle FROM app_user WHERE username='admin'")
   [[ -n $initial ]] || exit 1
+  check_transport
   docker compose down && docker compose up -d
+  check_transport
   [[ $(sql -c "SELECT user_handle FROM app_user WHERE username='admin'") == "$initial" ]] || exit 1
   echo 'Fresh 18 installation and restart retained the original account.'
 )

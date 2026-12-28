@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { constants, createCipheriv, createHash, encapsulate, generateKeyPairSync, publicEncrypt, randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
+import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -62,10 +62,18 @@ test('CLI authenticates before writing, creates private files and refuses overwr
     const run = () => spawnSync(process.execPath, [fileURLToPath(new URL('./decrypt-config-backup.mjs', import.meta.url)), backup, key, output], { encoding: 'utf8' })
     const invalid = { ...f.backup, ciphertext: randomBytes(32).toString('base64') }
     writeFileSync(backup, JSON.stringify(invalid))
-    assert.equal(run().status, 1); assert.equal(existsSync(output), false)
+    assert.equal(run().status, 1)
+    assert.throws(() => readFileSync(output), { code: 'ENOENT' })
     writeFileSync(backup, JSON.stringify(f.backup))
-    assert.equal(run().status, 0); assert.deepEqual(readFileSync(output), f.plaintext)
-    assert.equal(statSync(output).mode & 0o777, 0o600)
-    assert.equal(run().status, 1); assert.deepEqual(readFileSync(output), f.plaintext)
+    assert.equal(run().status, 0)
+    const recovered = openSync(output, 'r')
+    try {
+      assert.equal(fstatSync(recovered).mode & 0o777, 0o600)
+      assert.deepEqual(readFileSync(recovered), f.plaintext)
+    } finally { closeSync(recovered) }
+    const retry = run()
+    assert.equal(retry.status, 1)
+    assert.match(retry.stderr, /EEXIST/)
+    assert.deepEqual(readFileSync(output), f.plaintext)
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })

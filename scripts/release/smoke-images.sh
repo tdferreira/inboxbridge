@@ -97,6 +97,7 @@ check_stack() {
     sleep 2
   done
   if [ "$ready" != true ]; then compose logs --tail 60; exit 1; fi
+  compose exec -T postgres sh -s < "$root/scripts/security/test-postgres-tls.sh"
   compose exec -T postgres sh -s < "$root/scripts/security/test-post-quantum.sh"
   python3 - "$task_tmp/health.json" <<'PY'
 import json, sys

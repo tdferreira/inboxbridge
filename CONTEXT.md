@@ -1674,3 +1674,7 @@ also compare resolved Maven and npm dependency versions.
 Keep PQC for database traffic first in the release guide's reasons for 18.
 Keep the PostgreSQL rehearsal flags under `test.inboxbridge.*`. Quarkus
 rejects unknown `inboxbridge.*` settings when the real application starts.
+Keep the runtime HBA guard outside PGDATA on both supported server versions.
+Reject plaintext TCP before including existing rules. The Compose rehearsals
+must check explicit rejection on loopback and the service address, verified
+TLS and socket access on fresh, migrated, restarted and rollback clusters.

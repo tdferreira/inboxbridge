@@ -53,6 +53,9 @@ SECURITY_TOKEN_ENCRYPTION_KEY_ID=v1
 If you set `JDBC_URL` in an existing installation, check that it uses
 `sslmode=verify-full` with the correct CA file and a hostname on the database
 certificate. An explicit URL overrides the default and is never rewritten.
+The bundled PostgreSQL server rejects unencrypted TCP connections, including
+loopback, on fresh installs, upgrades and restarts. Remove any `sslmode=disable`
+override before updating. Local maintenance commands still use Unix sockets.
 
 InboxBridge prefers hybrid X25519MLKEM768 key exchange in TLS 1.3, retaining
 verified classical TLS for peers without hybrid support. Keep the Temurin and
@@ -572,6 +575,9 @@ remain readable.
 Recover either format offline with Node 26 LTS, using a new output file on
 a protected volume. The recovery script verifies the recipient and authenticates
 the entire backup before creating the file with owner-only permissions.
+Run it as an unprivileged user in a private directory. You choose all three
+paths, including the output location. Never supply paths from an untrusted
+request or run the CLI as a service.
 
 ```bash
 node scripts/backup/decrypt-config-backup.mjs backup.json backup-key.pem recovered.json

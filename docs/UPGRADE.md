@@ -43,6 +43,8 @@ an explicit PostgreSQL 18 volume, keep its override and volume selection.
    credentials before resuming polling. Make a new backup after acceptance.
    An explicit `JDBC_URL` overrides the secure default. Check older URLs
    against [the TLS settings](SETUP.md) for full certificate verification.
+   Replace any `sslmode=disable` setting before upgrading. The bundled
+   server rejects plaintext TCP connections even on loopback.
 
 ## Why PostgreSQL 18?
 

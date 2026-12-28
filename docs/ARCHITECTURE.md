@@ -347,8 +347,10 @@ its browser, API, database, and mailbox edges:
 - the admin UI proxy serves strict browser-facing security headers, including
   HSTS and a Content Security Policy, while the API layer mirrors the same
   defensive header baseline for JSON and SSE responses
-- backend-to-database traffic defaults to certificate-validated PostgreSQL TLS
-  in the local Docker profile
+- the bundled PostgreSQL server rejects non-TLS TCP connections before
+  evaluating the cluster's authentication rules. The runtime HBA file
+  includes the original file so socket maintenance and existing TLS rules
+  remain intact. JDBC defaults to full certificate and hostname verification.
 - source IMAP, source POP3, IMAP IDLE, and destination IMAP APPEND traffic now
   require TLS and reject insecure mailbox configurations instead of silently
   downgrading

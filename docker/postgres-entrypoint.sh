@@ -40,9 +40,20 @@ esac
 tls=$(mktemp -d /run/inboxbridge-postgres.XXXXXXXX)
 install -m 600 -o postgres -g postgres /etc/inboxbridge/certs/postgres.crt "$tls/server.crt"
 install -m 600 -o postgres -g postgres /etc/inboxbridge/certs/postgres.key "$tls/server.key"
+# HBA uses the first match. Reject plaintext before the image's host rules,
+# including loopback and physical replication. Keep the cluster's socket and
+# TLS authentication rules intact, even on previously initialized volumes.
+cat > "$tls/pg_hba.conf" <<HBA
+hostnossl all all all reject
+hostnossl replication all all reject
+include "$PGDATA/pg_hba.conf"
+HBA
+chmod 600 "$tls/pg_hba.conf"
+chown postgres:postgres "$tls/pg_hba.conf"
 chown postgres:postgres "$tls"
 
 exec /usr/local/bin/docker-entrypoint.sh postgres \
+  -c hba_file="$tls/pg_hba.conf" \
   -c ssl=on \
   -c ssl_cert_file="$tls/server.crt" \
   -c ssl_key_file="$tls/server.key" "${options[@]}"
