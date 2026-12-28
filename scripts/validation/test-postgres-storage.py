@@ -160,7 +160,7 @@ esac
                 self.assertEqual(commands.count('src=old-volume'), 1)
                 self.assertIn('src=old-volume,dst=/original,readonly,volume-nocopy', commands)
 
-    def test_candidate_upgrades_once_and_never_replays_stale_source(self):
+    def test_automatic_upgrades_once_and_never_replays_stale_source(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / 'target'
             state = Path(directory) / 'state'
@@ -189,34 +189,34 @@ esac
             (self.volume / 'global/pg_control').write_text('source-was-restarted')
             self.check('transition_action', *args)
 
-    def test_candidate_fresh_install_requires_opt_in_and_matching_identity_on_restart(self):
+    def test_automatic_fresh_install_requires_opt_in_and_matching_identity_on_restart(self):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory)
-            self.check('check_candidate_pg18', state, state, '1')
-            self.check('check_candidate_pg18', state, state, 'auto', ok=True)
+            self.check('check_automatic_pg18', state, state, '1')
+            self.check('check_automatic_pg18', state, state, 'auto', ok=True)
             (state / '.require-existing-database').touch()
-            self.check('check_candidate_pg18', state, state, 'auto')
+            self.check('check_automatic_pg18', state, state, 'auto')
             self.cluster(self.volume / '18/docker', 18)
-            self.check('check_candidate_pg18', state, state, 'auto')
+            self.check('check_automatic_pg18', state, state, 'auto')
             (state / '18').write_text('123')
-            self.check('check_candidate_pg18', state, state, 'auto', ok=True)
+            self.check('check_automatic_pg18', state, state, 'auto', ok=True)
             (state / '18').write_text('456')
-            self.check('check_candidate_pg18', state, state, 'auto')
+            self.check('check_automatic_pg18', state, state, 'auto')
 
-    def test_candidate_requires_verified_restore_and_matching_16_and_18_identities(self):
+    def test_automatic_requires_verified_restore_and_matching_16_and_18_identities(self):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory)
             (state / '16').write_text('456')
             self.cluster(self.volume / '18/docker', 18)
             (self.volume / '.inboxbridge-source').write_text('456')
-            self.check('check_candidate_pg18', state, state, '1')
+            self.check('check_automatic_pg18', state, state, '1')
             (self.volume / '.inboxbridge-verified').write_text('123')
-            self.check('check_candidate_pg18', state, state, '1', ok=True)
+            self.check('check_automatic_pg18', state, state, '1', ok=True)
             (state / '18').write_text('321')
-            self.check('check_candidate_pg18', state, state, '1')
+            self.check('check_automatic_pg18', state, state, '1')
             (state / '18').write_text('123')
             (state / '16').write_text('789')
-            self.check('check_candidate_pg18', state, state, '1')
+            self.check('check_automatic_pg18', state, state, '1')
 
     def test_jdbc_tls_evidence_requires_the_negotiated_server_group(self):
         check = runpy.run_path(str(ROOT / 'scripts/validation/check-jdbc-handshake.py'))['check']
@@ -257,9 +257,10 @@ case "$*" in *pg_control_system*) echo 123 ;; *) echo "$RESULT" ;; esac''')]:
         env = dict(os.environ)
         env.pop('INBOXBRIDGE_POSTGRES18_VOLUME', None)
         env.pop('INBOXBRIDGE_REQUIRE_EXISTING_DATABASE', None)
-        # A routine release must keep the original service, major and volume identity.
+        # The recovery override must keep the original 16 service and volume identity.
         base = json.loads(subprocess.check_output(compose + render, env=env))
-        original = base['services']['postgres']
+        recovery = compose + ['-f', str(ROOT / 'docker/compose.postgres16.yaml')] + render
+        original = json.loads(subprocess.check_output(recovery, env=env))['services']['postgres']
         self.assertEqual(original['environment']['INBOXBRIDGE_REQUIRE_EXISTING_DATABASE'], '1')
         self.assertIn('INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=auto', (ROOT / '.env.example').read_text().splitlines())
         backend = base['services']['inboxbridge']['environment']
@@ -273,9 +274,9 @@ case "$*" in *pg_control_system*) echo 123 ;; *) echo "$RESULT" ;; esac''')]:
                          [('postgres_data', '/var/lib/postgresql/data')])
         self.assertEqual(base['services']['inboxbridge']['depends_on']['postgres']['condition'], 'service_healthy')
         self.assertIn('postgres-healthcheck.sh', original['healthcheck']['test'][-1])
-        candidate = ROOT / 'scripts/validation/compose.postgres18-candidate.yaml'
-        staged = json.loads(subprocess.check_output(compose + ['-f', str(candidate)] + render, env=env))
-        services = staged['services']
+        services = base['services']
+        self.assertEqual(services['postgres']['environment']['INBOXBRIDGE_POSTGRES18_AUTOMATIC'], '1')
+        self.assertEqual(services['postgres']['environment']['INBOXBRIDGE_REQUIRE_EXISTING_DATABASE'], '1')
         for name, dependency in [('postgres-export','cert-init'), ('postgres-restore','postgres-export'),
                                  ('postgres','postgres-restore')]:
             self.assertEqual(services[name]['depends_on'][dependency]['condition'], 'service_completed_successfully')
@@ -295,7 +296,10 @@ case "$*" in *pg_control_system*) echo 123 ;; *) echo "$RESULT" ;; esac''')]:
         env['INBOXBRIDGE_POSTGRES18_VOLUME'] = 'synthetic-verified-volume'
         config = json.loads(subprocess.check_output(command, env=env))
         pg = config['services']['postgres']
+        self.assertFalse({'postgres-export', 'postgres-restore'} & config['services'].keys())
         for service in (original, pg):
+            self.assertEqual(set(service['depends_on']), {'cert-init'})
+            self.assertEqual(service['environment']['INBOXBRIDGE_POSTGRES18_AUTOMATIC'], '0')
             self.assertTrue(any(v['target'] == '/var/lib/inboxbridge-state' and
                                 v['source'].endswith('/certs/database-state') for v in service['volumes']))
         self.assertEqual(pg['image'], 'postgres:18.7')

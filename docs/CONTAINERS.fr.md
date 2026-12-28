@@ -30,7 +30,12 @@ Le complément conserve le TLS standard, les ports privés du backend et de la b
 les certificats propres à chaque service et le stockage PostgreSQL. `--no-build`
 évite la compilation malgré les sections de construction du fichier de base.
 Avant une mise à jour, sauvegarder la base et conserver les clés et paramètres de
-coffre. V74/V75 ajoutent des réglages IDLE ; un retour arrière nécessite aussi la
+coffre. La configuration standard migre automatiquement PostgreSQL 16 vers 18.
+Consulter le [guide de mise à jour](UPGRADE.md) avant de démarrer et conserver
+les deux volumes. Si vous avez déjà sélectionné un volume externe avec
+`INBOXBRIDGE_POSTGRES18_VOLUME`, ajouter `-f docker/compose.postgres18.yaml`
+après les deux autres fichiers dans chaque commande.
+V74/V75 ajoutent des réglages IDLE. Un retour arrière nécessite aussi la
 sauvegarde de base antérieure. Ne pas copier à chaud un dossier PostgreSQL actif.
 
 ### Une paire d'images pour les deux usages

@@ -31,7 +31,9 @@ certificate mounts, configuration and PostgreSQL storage. `--no-build` prevents
 compilation even though the base Compose file also supports source builds.
 Follow the [upgrade checklist](UPGRADE.md) before changing image references.
 Back up the database and preserve encryption/vault material before upgrades.
-If you already migrated to PostgreSQL 18, append
+Standard deployments migrate to PostgreSQL 18 when the new Compose files
+are installed. Only if you previously selected an external 18 volume with
+`INBOXBRIDGE_POSTGRES18_VOLUME`, append
 `-f docker/compose.postgres18.yaml` after the image override and before the
 subcommand in both commands above. Explicit file arguments replace `COMPOSE_FILE`.
 V74/V75 add nullable IDLE settings; rollback requires the prior database backup

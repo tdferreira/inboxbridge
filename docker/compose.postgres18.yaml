@@ -1,8 +1,14 @@
 # Explicit cutover only. Never mount the 16 volume under an 18 server.
 services:
+  postgres-export: !reset null
+  postgres-restore: !reset null
   postgres:
+    depends_on: !override
+      cert-init:
+        condition: service_completed_successfully
     image: postgres:18.7
     environment:
+      INBOXBRIDGE_POSTGRES18_AUTOMATIC: "0"
       INBOXBRIDGE_POSTGRES18_VOLUME: ${INBOXBRIDGE_POSTGRES18_VOLUME:?Select a verified migration volume}
       PGDATA: /var/lib/postgresql/18/docker
     volumes: !override

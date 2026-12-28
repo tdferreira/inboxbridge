@@ -155,7 +155,7 @@ The backend polling path is now split more intentionally too: `PollingService` s
 - Java 25
 - Quarkus 3.40.2.1 (LTS)
 - React 19 + Vite 8
-- PostgreSQL 16
+- PostgreSQL 18
 - Flyway
 - Hibernate ORM Panache
 - Angus Mail
@@ -1617,7 +1617,7 @@ retired. Check actual versions and signature verification when updating CI.
 
 The standard ingress and JSSE clients prefer X25519MLKEM768 in TLS 1.3.
 Keep the classical fallback, hostname checks, required mail TLS and CA trust.
-PostgreSQL 16 negotiates P-256 under verified TLS 1.3. Generated JDBC URLs use
+PostgreSQL 18 prefers X25519MLKEM768 under TLS 1.3. Generated JDBC URLs use
 verify-full. External proxies negotiate their own public TLS. Existing CA
 certificates and local AES-256-GCM storage need no rotation. Encrypted admin
 exports default to ML-KEM-768 v2. RSA v1 requires explicit selection and
@@ -1636,7 +1636,7 @@ The web app, Go and Chromium/Firefox popups warn on confirmed classical
 exchange. External terminators must replace or remove the header. It makes
 no claim about a mail provider or PostgreSQL. Recheck both image smoke modes.
 
-PostgreSQL 16.16 stays the deployment baseline. Use `./scripts/dev test-postgres19`
+PostgreSQL 18.7 is the deployment baseline. Use `./scripts/dev test-postgres19`
 for isolated 19.0 tests including a synthetic 16-to-19 logical restore. This
 path awaits runtime verification. See [the review](docs/DEPENDENCIES.md#postgresql-19-decision)
 for upgrade criteria and outstanding pgJDBC 42.7.14 advisories. Earlier
@@ -1650,8 +1650,7 @@ in the ZIP and embeds it above the artifact list in GitHub release notes,
 substituting the release tag and linking to that tag's documentation.
 Keep the detailed backup, migration and rollback procedures in docs/SETUP.md.
 
-Keep the production PostgreSQL 16 mount and Compose volume key unchanged
-on routine releases. Startup detects root and nested layouts, rejects ambiguous
+Preserve the historical PostgreSQL 16 volume as a read-only source. Startup detects root and nested layouts, rejects ambiguous
 or partial clusters and stages TLS material outside PGDATA. Plain Compose
 down/up rebuilds the installed source release. Old settings require existing
 storage by default. Only the new template selects auto bootstrap. Check CA
@@ -1661,22 +1660,15 @@ Compose enforces Hibernate validation and disables Flyway cleaning.
 Keep V1–V75 immutable. CI rehearses all ten distinct schemas from the 14
 release tags through v0.8.5. Pass the synthetic V45 dump into the Compose
 release check for real application startup, repeated down/up and rollback.
-These runtime checks still need Docker verification.
-
-The opt-in [16-to-18 migration](docs/SETUP.md#postgresql-16-to-18) accepts
-a stopped stock volume, never writes to the original, creates a separate
-external volume and gates activation on a verified restore from the recorded
-16 source. A recorded 18 activation blocks implicit rollback. Do not select
-that volume automatically, drop the 16 fallback or run against operator
-data during development. Use `./scripts/dev test-postgres18` and the release
-image rehearsal for the real migration and rollback checks. The latter also
-checks hybrid and classical database TLS. Runtime verification is pending.
-
-The proposed PostgreSQL 18 default is staged in a test-only Compose override.
-Run `./scripts/dev test-postgres18-compose` and the release migration and
-rollback checks before switching the shipped default. Both workflows exercise
-plain Compose down/up with a populated legacy schema, recheck writes after
-restart, compare the read-only original, reject a missing target and check
-the negotiated JDBC group. The Java suite restores all ten released schema
-versions before applying the pending Flyway migrations on the target.
+The standard Compose upgrade uses the verified [16-to-18 migration](docs/SETUP.md#postgresql-16-to-18).
+Keep both `postgres_data` and `postgres18_data`. The development equivalents
+are `database` and `database18`. Preserve the explicit 16 rollback override
+and the external-volume 18 override. Both disable automatic migration.
+A recorded 18 activation blocks implicit rollback. Never use operator data
+in development. Run `./scripts/dev test-postgres18-compose` plus release
+migration and rollback checks. The [candidate CI run](https://github.com/tdferreira/inboxbridge/actions/runs/52393915114)
+tested application startup, repeated down/up, data checks, rejected missing
+storage, JDBC hybrid TLS, classical fallback and fresh installation.
+Recheck the shipped configuration after any changes. Manual Build runs
+also compare resolved Maven and npm dependency versions.
 Keep PQC for database traffic first in the release guide's reasons for 18.

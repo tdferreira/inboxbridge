@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the candidate default on disposable data only. No operator Compose
+# Exercise the shipped default on disposable data only. No operator Compose
 # files, environment files, ports, container names or volumes are reused.
 set -Eeuo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -52,11 +52,17 @@ ENV
 }
 write_settings
 # The older release has the historical mount and no database identity file.
+export LEGACY_PGDATA=/var/lib/postgresql/data
+if [[ $mode == --database-only ]]; then
+  # Cover the second historical layout and let plain down stop a live server.
+  LEGACY_PGDATA+=/pgdata
+fi
 cat > docker-compose.yml <<'YAML'
 services:
   postgres:
     image: postgres:16.16
     environment:
+      PGDATA: ${LEGACY_PGDATA}
       POSTGRES_USER: inboxbridge
       POSTGRES_PASSWORD: inboxbridge
       POSTGRES_DB: inboxbridge
@@ -97,19 +103,21 @@ CREATE TABLE transition_probe (id bigserial PRIMARY KEY, payload bytea);
 INSERT INTO transition_probe (payload) VALUES (decode('000102ff','hex'));
 SQL
 old_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
-docker compose stop postgres
-before=$(source_digest)
+if [[ $mode == full ]]; then
+  # Hash a consistent stopped cluster for the byte-for-byte comparison.
+  docker compose stop postgres
+  before=$(source_digest)
+fi
 
-# Assemble the proposed release file in this directory before invoking plain
+# Assemble the release file in this directory before invoking plain
 # Compose. Use the actual packaged images and keep the test network private.
-prepare_candidate() {
+prepare_deployment() {
 cp "$root/docker-compose.yml" base.yml
-docker compose -f base.yml -f "$root/scripts/validation/compose.postgres18-candidate.yaml" \
-  config --format json > candidate.json
+docker compose -f base.yml config --format json > deployment.json
 python3 - "$mode" <<'PY'
 import json, os, sys
 from pathlib import Path
-config = json.loads(Path('candidate.json').read_text())
+config = json.loads(Path('deployment.json').read_text())
 for service in config['services'].values():
     service.pop('container_name', None)
 for name, image in [('inboxbridge', 'BACKEND_IMAGE'), ('inboxbridge-admin', 'FRONTEND_IMAGE')]:
@@ -128,7 +136,7 @@ if sys.argv[1] == 'full':
 Path('docker-compose.yml').write_text(json.dumps(config))
 PY
 }
-prepare_candidate
+prepare_deployment
 docker compose down && docker compose up -d
 if [[ $mode == --database-only ]]; then
   for attempt in {1..60}; do
@@ -139,8 +147,13 @@ if [[ $mode == --database-only ]]; then
   test "$(sql -c 'SELECT count(*) FROM imported_message')" = 1
   test "$(sql -c "SELECT encode(payload,'hex') FROM transition_probe")" = 000102ff
   test "$(sql -c "SELECT current_setting('server_version_num')::int / 10000")" = 18
-  test "$(source_digest)" = "$before"
-  echo 'Isolated PostgreSQL transfer preserved the original cluster and the test records.'
+  docker volume inspect "${project}_postgres_data" >/dev/null
+  retained_id=$(docker run --rm --network none \
+    --mount "type=volume,source=${project}_postgres_data,target=/original,readonly,volume-nocopy" \
+    postgres:16.16 pg_controldata /original/pgdata | awk -F ': *' '/^Database system identifier:/ {print $2}')
+  test -n "$old_id"
+  test "$retained_id" = "$old_id"
+  echo 'Plain down stopped the running nested cluster. The original identity and test records survived.'
   exit 0
 fi
 verify() {
@@ -205,7 +218,7 @@ echo 'PostgreSQL 16 to 18 plain Compose upgrade, JDBC hybrid TLS, restart, origi
   cp -R "$root/docker" docker
   write_settings
   echo 'INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=auto' >> .env
-  prepare_candidate
+  prepare_deployment
   docker compose up -d
   for attempt in {1..90}; do
     if [[ $(sql -c 'SELECT count(*) FROM app_user' 2>/dev/null) == 1 ]]; then break; fi

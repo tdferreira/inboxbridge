@@ -164,7 +164,7 @@ transition_action() {
   echo reuse
 }
 
-check_candidate_pg18() {
+check_automatic_pg18() {
   local root=$1 state=$2 certs=$3 mode=$4 contents id
   if [[ -e $state/16 || -L $state/16 || -e $root/.inboxbridge-source ]]; then
     check_upgraded_pg18 "$root" || return 1

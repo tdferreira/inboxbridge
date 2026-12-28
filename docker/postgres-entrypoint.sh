@@ -21,9 +21,9 @@ case "$PG_MAJOR" in
     if [[ $PGDATA != "$root/18/docker" ]]; then
       storage_error 'Unexpected PostgreSQL 18 data directory'
     fi
-    if [[ ${INBOXBRIDGE_POSTGRES18_CANDIDATE:-} == 1 ]]; then
+    if [[ ${INBOXBRIDGE_POSTGRES18_AUTOMATIC:-} == 1 ]]; then
       [[ -z ${INBOXBRIDGE_POSTGRES18_VOLUME:-} ]] || storage_error 'Conflicting PostgreSQL 18 selections'
-      check_candidate_pg18 "$root" "$state" /etc/inboxbridge/certs "${INBOXBRIDGE_REQUIRE_EXISTING_DATABASE:-1}"
+      check_automatic_pg18 "$root" "$state" /etc/inboxbridge/certs "${INBOXBRIDGE_REQUIRE_EXISTING_DATABASE:-1}"
       if [[ ! -e $PGDATA/PG_VERSION ]]; then touch /run/inboxbridge-new-install; fi
     else
       [[ -n ${INBOXBRIDGE_POSTGRES18_VOLUME:-} ]] || storage_error 'Use the explicit PostgreSQL 18 upgrade procedure'

@@ -118,6 +118,8 @@ jq() { echo 'Generated changes https://github.com/example/bridge/compare/old...n
                 self.assertIn('sha256sum -c "inboxbridge-${release}.sha256"', notes)
                 self.assertIn("docker compose down && docker compose up -d", notes)
                 self.assertIn("Never run `docker compose down -v`", notes)
+                self.assertIn("PostgreSQL 18 is now the default", notes)
+                self.assertIn("postgres18_data", notes)
                 self.assertIn("X25519MLKEM768", notes)
                 self.assertIn("### Why PostgreSQL 18?\n\n- **Post-quantum cryptography (PQC)", notes)
                 self.assertIn("encrypted database traffic today", notes)

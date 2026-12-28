@@ -189,7 +189,7 @@ bind the frontend to `127.0.0.1`. After changing the initial admin password, set
 access is required. Existing installations without that variable keep their
 previous network access when upgrading.
 
-The bundled HTTPS frontend and Java mail clients prefer hybrid post-quantum
+The bundled HTTPS frontend, PostgreSQL 18 and Java mail clients prefer hybrid post-quantum
 key exchange (X25519MLKEM768) with compatible TLS 1.3 peers. Older peers can
 still use secure classical TLS. The web app and browser extension warn when
 the HTTPS endpoint reports classical key exchange. See [TLS and external
@@ -402,9 +402,9 @@ the original Compose project. Back up the database together with its encryption
 keys before updating. Keep the existing volume, `.env` and `certs/`. With the
 new release files in place, use `docker compose down && docker compose up -d`.
 Never add `-v` to an upgrade. If the database check fails, stop and locate the
-original storage before continuing. An application update leaves
-PostgreSQL on its current major. The [optional 16-to-18 migration](docs/SETUP.md#postgresql-16-to-18)
-uses a separate, verified copy and retains the original for rollback.
+original storage before continuing. The standard deployment [migrates PostgreSQL 16 to 18](docs/SETUP.md#postgresql-16-to-18)
+automatically. Allow downtime and extra storage for the verified copy.
+Keep both volumes after the upgrade.
 See [why PostgreSQL 18](docs/UPGRADE.md#why-postgresql-18) for its support
 window and database TLS options.
 
@@ -442,7 +442,7 @@ AI assistance was used to help design, implement, refactor, test, and document p
 - Quarkus 3.40.2.1 LTS
 - React 19
 - Vite 8
-- PostgreSQL 16
+- PostgreSQL 18
 - Flyway
 - Docker Compose
 

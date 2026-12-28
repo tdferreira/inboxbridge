@@ -44,9 +44,19 @@ has 171 package entries. Docker access was unavailable for a fresh full
 transitive version comparison, advisory scan, image inspection or runtime
 tests. The earlier results do not validate the new code.
 
+Run the Build workflow manually for a current registry comparison. Its
+`Report available dependency updates` step checks the resolved Maven graph
+(including test libraries), declared plugins and npm lockfile with indirect
+dependencies. It creates a temporary POM from the resolved artifacts so that
+unused members of the Quarkus BOM stay out of the report. The reporting
+[plugin](https://mvnrepository.com/artifact/org.codehaus.mojo/versions-maven-plugin/2.26.0)
+has transitive advisory matches and runs only on the hosted runner with
+read-only permissions. Review proposed upgrades against the platform and
+security policy above. Registry results alone cannot establish compatibility.
+
 | Component | Current | Newer upstream release | Decision |
 | --- | --- | --- | --- |
-| PostgreSQL | 16.16 | [19.0](https://www.postgresql.org/support/versioning/) | Isolated evaluation only |
+| PostgreSQL | 18.7 | [19.0](https://www.postgresql.org/support/versioning/) | Isolated evaluation only |
 | Quarkus | 3.40.2.1 LTS | [4.0.2.1](https://quarkus.io/blog/quarkus-4-0-2-1-released/) | Retain patched LTS platform |
 | pgJDBC | 42.7.14 | [42.7.15](https://github.com/pgjdbc/pgjdbc/releases/tag/REL42.7.15) | Prioritize a patched platform, independently of the server major |
 | Flyway | 12.0.0 | [13.15.0](https://github.com/flyway/flyway/releases/tag/flyway-13.15.0) | Keep engine and database module aligned with Quarkus |
@@ -66,20 +76,17 @@ packaged driver after the next BOM update.
 
 ### PostgreSQL 18 qualification
 
-[18.7](https://www.postgresql.org/support/security/18/) is the candidate for
-the [opt-in migration](SETUP.md#postgresql-16-to-18). The official Debian
-images for 16.16 and 18.7 supply the offline workers. The bundled 18 overlay
-uses the versioned data path and requests hybrid TLS with classical fallback.
-Confirm OpenSSL support, JDBC startup and the 16-to-18 release rehearsal before
-deployment. The production default stays on 16.16. Both rehearsal profiles
-use the platform-managed Flyway module. Before changing the default, also run
-[`./scripts/dev test-postgres18-compose`](../dev/README.md#postgresql-18-compose-candidate)
-and the release checks against the same revision. A successful OpenSSL probe
-alone cannot confirm what the application negotiated over JDBC.
+[18.7](https://www.postgresql.org/support/security/18/) is the bundled default.
+The official Debian images for 16.16 and 18.7 supply the isolated transfer
+workers. The [upgrade](SETUP.md#postgresql-16-to-18) preserves the 16 volume.
+Run [the Compose rehearsal](../dev/README.md#postgresql-18-compose-upgrade)
+alongside the release checks. It verifies the actual JDBC ServerHello,
+hybrid preference and classical fallback. The build also tests Flyway
+against all released schema versions before publication.
 
 ### PostgreSQL 19 decision
 
-Keep 16.16. PostgreSQL supports the 16 line through 2028-11-09.
+Keep 18.7. PostgreSQL supports the 18 line through 2030-11-14.
 [Flyway's compatibility matrix](https://documentation.red-gate.com/flyway/getting-started-with-flyway/system-requirements/supported-databases-and-versions)
 lists PostgreSQL through 18. Compatibility of the deployed engine with 19
 remains unverified. PostgreSQL 19's [default TLS groups](https://www.postgresql.org/docs/19/runtime-config-connection.html#GUC-SSL-GROUPS)
@@ -87,20 +94,19 @@ are X25519 and P-256. A server upgrade alone will not enable hybrid database TLS
 
 Before changing the default:
 
-1. Run the existing 16 suite and [the isolated 19 rehearsal](../dev/README.md#postgresql-18-and-19-rehearsals).
+1. Run the existing 16 and 18 suites and [the isolated 19 rehearsal](../dev/README.md#postgresql-18-and-19-rehearsals).
    Check Flyway validation, Hibernate startup, authenticated endpoints, IDLE
    scheduling, secret rotation, deduplication and post-restore writes.
 2. Test the packaged app with a new volume mounted at `/var/lib/postgresql`.
    [Official images since 18](https://github.com/docker-library/docs/blob/master/postgres/README.md)
-   use a version-specific data directory. Adapt the TLS entrypoint's hard-coded
-   `/var/lib/postgresql/data` certificate paths separately. Verify persistence
+   use a version-specific data directory. Keep TLS material outside PGDATA. Verify persistence
    after recreation, JDBC hostname checks, hybrid negotiation with an explicit
-   supported group policy and classical fallback. Never attach the 16 data
+   supported group policy and classical fallback. Never attach the 16 or 18 data
    directory to 19.
 3. Rehearse a [logical restore or pg_upgrade](https://www.postgresql.org/docs/19/upgrading.html)
    on isolated copies, including roles and grants, collation/index checks,
    sequence state, full row counts and encrypted records with the matching keys.
-   Keep external delivery disabled throughout. Verify a restore to 16 as well.
+   Keep external delivery disabled throughout. Verify a restore to 18 as well.
 4. Before an approved cutover, pause writes and polling, take a final verified
    backup and retain the original cluster. Roll back before accepting new
    writes or reconcile them first. Resuming a stale cluster can repeat imports.

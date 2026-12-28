@@ -59,7 +59,9 @@ verified classical TLS for peers without hybrid support. Keep the Temurin and
 OpenSSL named group defaults. If you terminate HTTPS at an external reverse
 proxy, configure hybrid TLS there too. Existing CA and leaf certificates
 continue to authenticate endpoints with RSA. No CA rotation is required.
-The bundled PostgreSQL 16 server uses classical P-256 with verified TLS 1.3.
+PostgreSQL 18 prefers X25519MLKEM768 with the bundled client. If the
+old template set `JDBC_URL=jdbc:postgresql://postgres:5432/inboxbridge`,
+use the current example URL to require hostname and CA verification.
 See [TLS connection warnings](#tls-connection-warnings) for browser and proxy behavior.
 
 When you later rotate the local encryption key, move the previous key into
@@ -189,12 +191,16 @@ tar -xzf "$backup/config.tar.gz"
 if [ -d certs/database-state ]; then
   mv certs/database-state "$(mktemp -d ./restored-state.XXXXXXXX)/"
 fi
+export COMPOSE_FILE=docker-compose.yml:docker/compose.postgres16.yaml
 INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=0 docker compose up -d --wait postgres
 docker compose exec -T postgres pg_restore --single-transaction --exit-on-error --no-owner -U inboxbridge -d inboxbridge < "$backup/database.dump"
+docker compose down
+unset COMPOSE_FILE
+# Start the standard migration from the restored 16 volume.
 INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=1 docker compose up --build -d
 ```
 
-These commands assume a new, empty PostgreSQL 16 volume. For a backup taken
+These commands assume a separate Linux or macOS recovery project, no other overrides and a new, empty PostgreSQL 16 volume. For a backup taken
 after the 18 cutover use a separate matching PostgreSQL 18 recovery server.
 Preserve the cutover settings with that backup. If a database still exists,
 stop the stack and investigate before overwriting it. Restoring an older dump
@@ -211,9 +217,10 @@ checksum, and a direct link to this exact version of the guide. Upgrade in the
 same deployment directory so Docker Compose keeps using the existing
 PostgreSQL volume. Do not use `docker compose down -v`: that removes the data
 volume rather than upgrading it. Keep the original Compose project name,
-including any custom `-p` or `COMPOSE_PROJECT_NAME`. An application release
-does not change your PostgreSQL major. [Moving from 16 to 18](#postgresql-16-to-18)
-is a separate offline operation. Never change just the image tag.
+including any custom `-p` or `COMPOSE_PROJECT_NAME`. The standard stack
+[upgrades the bundled 16 database to 18](#postgresql-16-to-18) automatically.
+Read the storage requirements below before stopping the old stack.
+Never change just the image tag.
 
 After installing the new files, the standard source deployment supports
 `docker compose down && docker compose up -d` with no extra upgrade flags.
@@ -253,8 +260,8 @@ delete volumes, remove identity files or disable checks to fix an upgrade.
 - The new installation template selects `auto`. Empty storage is accepted
   only if there is no previous CA signal or database identity. After setup
   you can set `1` for additional protection if moving the deployment.
-  Use `0` only for intentional empty-cluster recovery or a confirmed new
-  installation with pre-existing certificates. It cannot override a binding.
+  The 16 recovery override accepts `0` only for deliberate recovery.
+  It cannot override a binding or initialize PostgreSQL 18.
 - Existing clusters must have an InboxBridge user, Flyway history and import
   table. The first healthy startup records the PostgreSQL system identifier
   under `certs/database-state/`. Preserve this directory when rotating TLS
@@ -271,14 +278,44 @@ upgrading and retain the original installation until you verify the result.
 See [why PostgreSQL 18](UPGRADE.md#why-postgresql-18) for the support dates
 and how hybrid TLS applies to the database connection.
 
-**Experimental until the release migration test passes.** Routine InboxBridge
-updates keep 16. The following procedure is for an operator choosing a separate
-maintenance window for the bundled single-role PostgreSQL 16 installation.
-First complete the routine update on 16 and confirm a healthy startup with
-the new release. This records the source cluster identity. Use the same
-InboxBridge release on both sides of this database move.
+Standard Compose migrates a stopped stock 16 cluster from `postgres_data`
+(read-only, root or nested `pgdata`) to `postgres18_data` on first startup.
+A network-isolated worker exports a private copy. The restore runs as a
+single transaction. The target must match every public table's row count
+and row digests, sequence state and role password verifier. The application
+then applies pending schema migrations. Both volumes must remain available.
+Keep backups off-host and plan for downtime and extra disk space. Confirm
+you have the original volume and check user and import counts beforehand.
+
+After `docker compose down && docker compose up -d`, inspect the result
+before resuming polling or accepting writes.
+
+```bash
+docker compose ps -a
+docker compose logs postgres-export postgres-restore
+docker compose exec -T postgres psql -U inboxbridge -d inboxbridge -c \
+  'SELECT version(), (SELECT count(*) FROM app_user), (SELECT count(*) FROM imported_message)'
+```
+
+Check recent imports, mailbox settings, encryption keys and logins. A missing
+active destination, partial copy, changed original or identity mismatch
+blocks startup. Stop and retain both volumes, including any partial data.
+Check free space, logs and original project identity. Never discard an
+unverified target to retry automatically. Keep writes frozen while recovering.
+If needed, use the 16 override below to inspect the intact original before any
+new writes. A later retry after returning to 16 requires a new verified copy.
+
 Custom databases, additional roles, external tablespaces, bind mounts,
 replicas and external PostgreSQL require a separate administrator-led plan.
+
+### Optional manual transfer to an external volume
+
+To defer automatic migration on a confirmed original installation, select
+`COMPOSE_FILE=docker-compose.yml:docker/compose.postgres16.yaml` in the
+deployment environment on Linux or macOS before starting the new release.
+Preserve existing application overrides and put the 16 file last. Start
+the application on 16 once to record its identity, then follow these steps
+only if you want to manage a separate external volume.
 
 1. Rehearse on isolated copies first. Confirm Docker Compose supports
    [volume replacement](https://docs.docker.com/reference/compose-file/merge/#replace-value).
@@ -309,7 +346,7 @@ replicas and external PostgreSQL require a separate administrator-led plan.
 4. Only after verification, save the printed `INBOXBRIDGE_POSTGRES18_VOLUME`
    setting in your deployment's `.env`. Also set
    `COMPOSE_FILE=docker-compose.yml:docker/compose.postgres18.yaml` on Linux
-   or macOS. If already using overrides, keep the full existing list and append
+   or macOS. Remove the 16 override. Keep existing application overrides and append
    the PostgreSQL file last. Explicit `-f` arguments override this list, so
    include the same file last in those commands. Keep the new settings for
    future releases. The selected volume is external and must already exist.
@@ -333,8 +370,8 @@ replicas and external PostgreSQL require a separate administrator-led plan.
 **Rollback before accepting writes** requires a deliberate release of the 18
 binding. Stop the new stack without deleting volumes. Preserve
 `certs/database-state/16` and move only `certs/database-state/18`, if present,
-to a secure rollback archive outside the state directory. Restore the previous
-Compose selection and remove the 18 volume setting. Start the same application
+to a secure rollback archive outside the state directory. Select the 16 override above
+and remove any explicit 18 override and external volume setting. Start the same application
 release on 16 in its original project with
 `INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=1`. After new writes or mail delivery,
 freeze both sides and reconcile changes first. Returning to a stale database

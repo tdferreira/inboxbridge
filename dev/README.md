@@ -60,8 +60,9 @@ This setup builds modified sources. The sibling inboxbridge-containers repositor
 continues to package official releases; its release manifest and published image
 tags are not modified by local development.
 
-Development retains `PGDATA=/var/lib/postgresql/data/pgdata`. The shared
-entrypoint recognizes existing root and nested clusters. TLS keys are staged
+Before upgrading, run `./scripts/dev down`. The development stack migrates
+the old `database` volume (including nested `pgdata`) to `database18` using
+the same offline workers. Keep both volumes and the project name. TLS keys are staged
 outside the database volume. A reused CA signals an existing installation.
 
 The development stack follows upstream certificate isolation: cert-init alone
@@ -99,7 +100,7 @@ data, plain Compose down/up, cluster identities, the external volume, actual TLS
 `python3 scripts/validation/test-postgres-storage.py` for offline guards.
 See [upgrade criteria](../docs/DEPENDENCIES.md#postgresql-19-decision).
 
-### PostgreSQL 18 Compose candidate
+### PostgreSQL 18 Compose upgrade
 
 Run `./scripts/dev test-postgres18-compose` with Docker available. It builds
 the application images and uses two disposable Compose projects for a direct
@@ -111,5 +112,6 @@ It also simulates a missing 18 volume. The test uses synthetic credentials
 and temporarily enables Java TLS diagnostics. Never enable those diagnostics
 on a real deployment to run this check.
 
-The candidate Compose file under `scripts/validation/` is for testing only.
-Keep the shipped default on 16 until the live upgrade and rollback tests pass.
+The quick CI storage check also runs plain down/up against a running 16
+cluster with nested PGDATA. The full check hashes the stopped source before
+and after migration. Both exercise the standard deployment file.

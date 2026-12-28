@@ -31,17 +31,67 @@ services:
       PUBLIC_HOSTNAME: localhost
       PUBLIC_PORT: ${DEV_PORT:-3000}
     command: [sh, /opt/inboxbridge/docker/cert-init.sh]
-  postgres:
+  postgres-export:
     image: postgres:16.16
+    network_mode: none
+    depends_on:
+      cert-init:
+        condition: service_completed_successfully
+    environment:
+      INBOXBRIDGE_REQUIRE_EXISTING_DATABASE: auto
+    volumes:
+      - type: volume
+        source: database
+        target: /original
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: database18
+        target: /upgrade
+        volume:
+          nocopy: true
+      - database-state:/var/lib/inboxbridge-state
+      - type: volume
+        source: certificates
+        target: /etc/inboxbridge/certs
+        read_only: true
+        volume:
+          subpath: postgres
+      - ../docker:/opt/bridge:ro
+    entrypoint: [bash, /opt/bridge/postgres-upgrade.sh, prepare]
+
+  postgres-restore:
+    image: postgres:18.7
+    network_mode: none
+    depends_on:
+      postgres-export:
+        condition: service_completed_successfully
+    volumes:
+      - type: volume
+        source: database18
+        target: /var/lib/postgresql
+        volume:
+          nocopy: true
+      - ../docker:/opt/bridge:ro
+    entrypoint: [bash, /opt/bridge/postgres-upgrade.sh, finish]
+
+  postgres:
+    image: postgres:18.7
     stop_grace_period: 2m
     environment:
-      PGDATA: /var/lib/postgresql/data/pgdata
+      PGDATA: /var/lib/postgresql/18/docker
+      INBOXBRIDGE_POSTGRES18_AUTOMATIC: "1"
       INBOXBRIDGE_REQUIRE_EXISTING_DATABASE: auto
       POSTGRES_DB: inboxbridge
       POSTGRES_USER: inboxbridge
       POSTGRES_PASSWORD: local-development-only
     volumes:
-      - database:/var/lib/postgresql/data
+      - type: volume
+        source: database18
+        target: /var/lib/postgresql
+        volume:
+          nocopy: true
       - database-state:/var/lib/inboxbridge-state
       - type: volume
         source: certificates
@@ -53,6 +103,8 @@ services:
     entrypoint: [bash, /opt/inboxbridge/docker/postgres-entrypoint.sh]
     depends_on:
       cert-init:
+        condition: service_completed_successfully
+      postgres-restore:
         condition: service_completed_successfully
     healthcheck:
       test: [CMD, bash, /opt/inboxbridge/docker/postgres-healthcheck.sh]
@@ -103,4 +155,5 @@ volumes:
   node-modules:
   certificates:
   database:
+  database18:
   database-state:

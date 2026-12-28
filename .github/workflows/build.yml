@@ -86,7 +86,7 @@ jobs:
         run: mvn -q -Dit.test='*QuarkusIT' verify
 
       - name: Rehearse released database schemas and PostgreSQL restore
-        run: mvn -q -Dinboxbridge.test.postgres.image=postgres:18.7 -Dinboxbridge.test.legacyDump="$RUNNER_TEMP/released.dump" -Dtest=PostgresUpgradeTest test
+        run: mvn -q -Dinboxbridge.test.postgres.image=postgres:18.7 -Dinboxbridge.test.legacyDump="$RUNNER_TEMP/released.dump" -Dtest='Postgres*QuarkusTest,AdminSecretManagementTransitQuarkusTest,PostgresUpgradeTest' test
 
       - name: Check workflow security regressions
         run: python3 scripts/security/test-workflows.py
@@ -147,3 +147,19 @@ jobs:
         run: |
           npm --prefix browser-extensions/chromium test
           npm --prefix browser-extensions/firefox test
+
+      - name: Report available dependency updates
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/feature/hybrid-tls-dependency-refresh'
+        timeout-minutes: 5
+        run: |
+          python3 scripts/validation/test-resolved-pom.py
+          inventory=$(mktemp -d)
+          mvn -B -ntp -q dependency:list -DoutputFile="$inventory/dependencies.txt"
+          python3 scripts/validation/resolved-pom.py < "$inventory/dependencies.txt" > "$inventory/pom.xml"
+          versions=org.codehaus.mojo:versions-maven-plugin:2.26.0
+          mvn -B -ntp -f "$inventory/pom.xml" "$versions:display-dependency-updates"
+          mvn -B -ntp "$versions:display-plugin-updates"
+          # npm exits 1 for available updates. Require a valid registry report.
+          cd admin-ui
+          npm outdated --all --package-lock-only --json > "$inventory/npm.json" || test "$?" = 1
+          jq -e 'if has("error") then error("npm registry check failed") else . end' "$inventory/npm.json"

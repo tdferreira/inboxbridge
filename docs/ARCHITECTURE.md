@@ -302,33 +302,24 @@ The remote page is also the only installable PWA surface in InboxBridge. The mai
 
 ## Database upgrades
 
-The default Compose service retains the historical `postgres_data` volume
-and PostgreSQL 16 mount. The database entrypoint inspects both known layouts
-before handing control to the official image. TLS files live under `/run`.
-Older configurations require existing storage by default. The new-install
-template allows initialization on empty storage without a CA or cluster
-binding. The database health check verifies the user and Flyway records on
-upgrades and records the system identifier outside PGDATA in
-`certs/database-state/`. Future starts compare it before launching Postgres.
-Compose enforces Hibernate validation and disables Flyway cleaning.
+The standard [PostgreSQL 18 deployment](SETUP.md#postgresql-16-to-18)
+uses `postgres18_data` at `/var/lib/postgresql` and keeps the historical
+`postgres_data` volume read-only. Two offline services run before the server.
+The 16 worker detects root and nested layouts and exports a private copy
+of a cleanly stopped source. The 18 worker restores and checks a canonical
+data manifest. It records the target identifier after a clean shutdown.
+Later starts check the source control file, both system identifiers and
+restore markers. A partial target, changed original or missing active
+destination blocks startup. An identifier cannot distinguish stale physical
+copies of the same cluster. The explicit recovery and external-volume
+overrides disable the automatic workers.
 
-The [optional PostgreSQL 18 transfer](SETUP.md#postgresql-16-to-18) reads a
-stopped volume through a read-only mount. An isolated 16 worker starts a
-throwaway copy and exports the stock database. A separate 18 worker restores
-it on a new external volume and checks a canonical data manifest. The
-verification file contains the new cluster identifier and is written only
-after clean shutdown. The source identifier must match the deployment's
-16 binding. The 18 binding then prevents accidental fallback to stale 16
-storage. These identifiers cannot detect a stale physical copy.
-No runtime component invokes the migration or discards the previous volume.
-
-The [Compose rehearsal](../dev/README.md#postgresql-18-compose-candidate)
-tests a proposed default separately. Two isolated services export from a
-copy of the read-only 16 volume and verify a restore on `postgres18_data`
-before the 18 server starts. Later runs check the original control file and
-both cluster identities. A missing active destination, interrupted transfer
-or changed original blocks startup. The rehearsal never promotes this
-configuration to the shipped Compose file.
+Older settings require existing storage. The new-install template allows
+empty storage only without a CA or cluster binding. TLS files live under
+`/run`. The database health check verifies users and Flyway history on upgrades
+and records identifiers in `certs/database-state/`. Compose enforces Hibernate
+validation and disables Flyway cleaning. The [Compose rehearsal](../dev/README.md#postgresql-18-compose-upgrade)
+tests restart, recovery guards and TLS against disposable data.
 
 ## Transport security
 

@@ -97,7 +97,7 @@ classical compatibility, including the key exchange response header. For
 PostgreSQL qualification run `./scripts/dev test-postgres18` or
 `./scripts/dev test-postgres19` separately
 from the default PostgreSQL 16 suite. See [the dependency audit](docs/DEPENDENCIES.md).
-The 18 default also requires the [direct Compose upgrade rehearsal](dev/README.md#postgresql-18-compose-candidate)
+The 18 default also requires the [direct Compose upgrade rehearsal](dev/README.md#postgresql-18-compose-upgrade)
 and the release image migration and rollback checks to pass.
 
 Frontend:

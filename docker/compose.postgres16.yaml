@@ -1,0 +1,17 @@
+# Explicit rollback and recovery only. Keep the 18 volume untouched.
+services:
+  postgres-export: !reset null
+  postgres-restore: !reset null
+  postgres:
+    image: postgres:16.16
+    depends_on: !override
+      cert-init:
+        condition: service_completed_successfully
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      INBOXBRIDGE_POSTGRES18_AUTOMATIC: "0"
+    volumes: !override
+      - postgres_data:/var/lib/postgresql/data
+      - ./certs/postgres:/etc/inboxbridge/certs:ro
+      - ./certs/database-state:/var/lib/inboxbridge-state
+      - ./docker:/opt/inboxbridge/docker:ro

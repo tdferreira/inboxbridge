@@ -42,7 +42,7 @@ cp -R "$root/docker" "$task_tmp/docker"
   openssl rand -base64 32
 } > "$task_tmp/.env")
 docker compose --project-directory "$task_tmp" --env-file "$task_tmp/.env" -p "$task_project" \
-  -f "$task_tmp/base.yaml" config --format json > "$task_tmp/resolved.json"
+  -f "$task_tmp/base.yaml" -f "$task_tmp/docker/compose.postgres16.yaml" config --format json > "$task_tmp/resolved.json"
 python3 - "$task_tmp" <<'PY'
 import json, os, sys
 from pathlib import Path
