@@ -94,6 +94,7 @@ services:
         target: /var/lib/postgresql
         volume:
           nocopy: true
+      - ./certs/database-state:/var/lib/inboxbridge-state
       - ./docker:/opt/bridge:ro
     entrypoint: [bash, /opt/bridge/postgres-upgrade.sh, finish]
 

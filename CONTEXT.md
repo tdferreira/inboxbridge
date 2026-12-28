@@ -1664,6 +1664,9 @@ The standard Compose upgrade uses the verified [16-to-18 migration](docs/SETUP.m
 Keep both `postgres_data` and `postgres18_data`. The development equivalents
 are `database` and `database18`. Preserve the explicit 16 rollback override
 and the external-volume 18 override. Both disable automatic migration.
+A 16 health check can bind the source before migration. The automatic restore
+worker must bind the verified 18 identity in shared state before publishing
+the target, even if the first runtime health check never runs.
 A recorded 18 activation blocks implicit rollback. Never use operator data
 in development. Run `./scripts/dev test-postgres18-compose` plus release
 migration and rollback checks. The [candidate CI run](https://github.com/tdferreira/inboxbridge/actions/runs/52393915114)

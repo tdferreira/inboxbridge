@@ -160,6 +160,26 @@ esac
                 self.assertEqual(commands.count('src=old-volume'), 1)
                 self.assertIn('src=old-volume,dst=/original,readonly,volume-nocopy', commands)
 
+    def test_restore_binds_target_before_first_healthcheck_without_blocking_legacy_16(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            empty = state / 'empty'
+            empty.mkdir()
+            self.cluster(self.volume)
+            (state / '16').write_text('123')
+            # A previous 16 healthcheck alone must not block a real first upgrade.
+            args = (empty, state, state, '1')
+            self.assertEqual(self.check('transition_action', *args, ok=True), 'migrate')
+            (self.volume / '.inboxbridge-source').write_text('456')
+            self.check('bind_restored_pg18', state, '789')
+            self.assertFalse((state / '18').exists())
+            (self.volume / '.inboxbridge-source').write_text('123')
+            self.check('bind_restored_pg18', state, '789', ok=True)
+            for mode in ('auto', '1', '0'):
+                self.check('transition_action', empty, state, state, mode)
+            self.check('bind_restored_pg18', state, '999')
+            self.assertEqual((state / '18').read_text().strip(), '789')
+
     def test_automatic_upgrades_once_and_never_replays_stale_source(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / 'target'
@@ -313,6 +333,9 @@ case "$*" in *pg_control_system*) echo "$IDENTITY" ;; *) echo "$READY" ;; esac''
             self.assertEqual(services[name]['depends_on'][dependency]['condition'], 'service_completed_successfully')
         for worker in ('postgres-export', 'postgres-restore'):
             self.assertEqual(services[worker]['network_mode'], 'none')
+            self.assertTrue(any(v['target'] == '/var/lib/inboxbridge-state' and
+                                v['source'].endswith('/certs/database-state') and not v.get('read_only')
+                                for v in services[worker]['volumes']))
         legacy = [(name, mount) for name, service in services.items() for mount in service.get('volumes', [])
                   if mount.get('source') == 'postgres_data']
         self.assertEqual(len(legacy), 1)

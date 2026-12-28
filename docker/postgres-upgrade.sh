@@ -119,6 +119,8 @@ case "$phase" in
     printf '\nhostssl all all all scram-sha-256\n' >> "$PGDATA/pg_hba.conf"
     id=$(cluster_id "$PGDATA")
     [[ $id =~ ^[0-9]+$ ]] || exit 1
+    # Manual copies remain detached until explicitly selected for cutover.
+    if [[ $1 == finish ]]; then bind_restored_pg18 "$root" "$state" "$id"; fi
     # Delete only the transient files created on the new volume, never the source.
     rm -- "$work"/{data.dump,role.sql,server.log,expected,actual,locale}
     rmdir "$work"

@@ -121,6 +121,19 @@ check_upgraded_pg18() {
   fi
 }
 
+# Bind the verified automatic restore outside the volume before making it
+# available to the server. An existing 16 marker alone can predate migration.
+bind_restored_pg18() {
+  local root=$1 state=$2 id=$3
+  if [[ ! -d $state || -L $state || -e $state/18 || -L $state/18 || ! $id =~ ^[0-9]+$ ]]; then
+    storage_error 'Missing database state or conflicting PostgreSQL 18 identity'
+    return 1
+  fi
+  check_identity "$state/16" "$(cat "$root/.inboxbridge-source")" || return 1
+  (umask 077; set -C; printf '%s\n' "$id" > "$state/18") || return 1
+  check_identity "$state/18" "$id"
+}
+
 # The 16 worker only inspects the old control file. Never run 16 tools against
 # the 18 cluster. The 18 entrypoint independently verifies the destination.
 transition_action() {

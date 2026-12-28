@@ -70,8 +70,11 @@ with the version of Flyway bundled in InboxBridge is still unverified.
 The export worker mounts `postgres_data` read-only and runs a temporary
 copy with networking disabled. The restore worker checks table counts,
 row digests, sequences and the database password verifier on a separate
-`postgres18_data` volume before the application can start. Later starts
-verify the recorded identities. Keep **both** volumes and `certs/database-state/`.
+`postgres18_data` volume before the application can start. The restore worker
+records the verified cluster identity outside that volume before PostgreSQL
+starts serving connections. Even if the volume disappears before its first
+health check, startup stops instead of replaying the old database.
+Keep **both** volumes and `certs/database-state/`.
 A failed transfer, changed source or missing active target blocks startup.
 
 Never change the image tag alone. PostgreSQL major versions can use

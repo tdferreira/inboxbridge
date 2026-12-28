@@ -158,6 +158,21 @@ if [[ $mode == --database-only ]]; then
   test -n "$old_id"
   test "$retained_id" = "$old_id"
   echo 'Plain down stopped the running nested cluster. The original identity and test records survived.'
+
+  # Repeat only the offline workers with disposable mounts. Never start the
+  # runtime or its healthcheck, and present an empty volume after restore.
+  docker compose down
+  probe_state="$PWD/certs/probe-state:/var/lib/inboxbridge-state"
+  probe_target="$PWD/certs/probe-target"
+  docker compose run --rm --no-deps -v "$probe_state" -v "$probe_target:/upgrade" postgres-export
+  docker compose run --rm --no-deps -v "$probe_state" -v "$probe_target:/var/lib/postgresql" postgres-restore
+  if docker compose run --rm --no-deps -v "$probe_state" -v "$PWD/certs/probe-empty:/upgrade" \
+      postgres-export > probe.log 2>&1; then
+    echo 'Replayed the source after losing the target before its first healthcheck' >&2
+    exit 1
+  fi
+  grep -q 'missing target' probe.log
+  echo 'Missing verified target blocked before the first PostgreSQL 18 healthcheck.'
   exit 0
 fi
 verify() {
