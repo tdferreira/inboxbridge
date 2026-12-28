@@ -2,7 +2,7 @@
 set -eu
 umask 077
 
-apk add --no-cache openssl >/dev/null
+apk add --no-cache --upgrade busybox busybox-binsh ssl_client openssl >/dev/null
 
 mkdir -p /certs
 

@@ -171,9 +171,13 @@ infrastructure details:
   package.
 - `ConfigBackupService` also lives under `dev.inboxbridge.service.security`.
   It exposes a redacted config snapshot plus a secret-bearing export encrypted
-  to an operator-provided RSA public key after fresh sensitive-action
-  reauthentication. The encrypted export is returned directly and never stored
-  server-side; only export metadata is audit-logged.
+  after fresh sensitive-action reauthentication and risk acknowledgement.
+  `ConfigBackupEncryption` validates the recipient before reading secrets.
+  The v2 default uses JDK ML-KEM-768 encapsulation with a fresh 256-bit AES-GCM
+  key, a 96-bit nonce and a 128-bit tag. Authenticated data binds the format,
+  algorithm and SHA-256 SPKI fingerprint. Only explicit RSA-OAEP-SHA256 requests
+  with at least 3072 bits produce v1 envelopes. The export is returned directly.
+  The audit stores only metadata. Offline recovery lives in `scripts/backup`.
 - `RemoteControlService`, `RemoteSessionService`,
   `RemoteServiceTokenAuthService`, and `RemotePollRateLimitService` now live
   together under `dev.inboxbridge.service.remote`, while
@@ -297,6 +301,14 @@ cross-browser modules plus concrete `chromium/` and `firefox/` targets.
 The remote page is also the only installable PWA surface in InboxBridge. The main `My InboxBridge` workspace remains a normal authenticated web app, while `/remote` can expose a browser install prompt when the origin is trusted and the browser considers it installable.
 
 ## Transport security
+
+Nginx uses OpenSSL's automatic groups with server preference. Temurin's JSSE
+defaults cover the backend, Jakarta Mail (including STARTTLS and IDLE), JDBC
+and JDK HTTPS clients. These stacks prefer hybrid X25519MLKEM768 in TLS 1.3
+and support secure classical negotiation with older peers. The peer determines
+what can actually be negotiated. An external TLS terminator controls the
+public handshake in proxy mode. The local RSA certificate chain authenticates
+the endpoints independently of the ephemeral key exchange.
 
 InboxBridge now treats encrypted transport as a hard runtime invariant across
 its browser, API, database, and mailbox edges:

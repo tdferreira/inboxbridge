@@ -600,7 +600,7 @@
 
                 <div class="field full">
                   <label for="jdbcUrl"><span class="label-copy">JDBC URL</span><button class="info-hint" type="button" aria-label="JDBC URL help" data-hint="Where InboxBridge should reach PostgreSQL for durable state, dedupe history, and encrypted secrets.">i</button></label>
-                  <input id="jdbcUrl" name="jdbcUrl" value="jdbc:postgresql://postgres:5432/inboxbridge" />
+                  <input id="jdbcUrl" name="jdbcUrl" value="jdbc:postgresql://postgres:5432/inboxbridge?sslmode=verify-full&amp;sslrootcert=/etc/inboxbridge/certs/ca.crt" />
                 </div>
                 <div class="field full">
                   <div class="dual-input-row">

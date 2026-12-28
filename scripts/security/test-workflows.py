@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -45,25 +46,40 @@ class WorkflowSecurityTests(unittest.TestCase):
             for action in re.findall(r"uses:\s*([^\s]+)", path.read_text()):
                 self.assertRegex(action, r"^[^@]+@[a-f0-9]{40}$", str(path))
 
-    def test_java4shell_workaround_covers_build_and_runtime_jvms(self):
-        # Floating Temurin tags can lag security releases. Protect every stage,
-        # including release CMD overrides and Maven's forked test processes.
-        option = '-XX:-UseBASE64Intrinsics'
+    def test_java_images_are_pinned_to_patched_multi_arch_releases(self):
+        # Version output is checked in smoke tests; immutable manifests prevent
+        # a later tag change from substituting an unreviewed runtime.
         for name in ('Dockerfile', 'dev/Dockerfile.backend', 'docker/release/Dockerfile.backend'):
             stages = (ROOT / name).read_text().split('FROM ')[1:]
             self.assertTrue(stages, name)
             for stage in stages:
-                self.assertIn(f'ENV JAVA_TOOL_OPTIONS="{option}"', stage, name)
-        self.assertIn(f'JAVA_TOOL_OPTIONS: {option}', (ROOT / 'dev/compose.yaml').read_text())
+                self.assertRegex(stage.splitlines()[0], r'^(?:maven:3\.10\.3-eclipse-temurin-25|eclipse-temurin:25\.0\.5\.1_2-jre-noble)@sha256:[a-f0-9]{64}(?: AS build)?$')
+                self.assertNotIn('-XX:-UseBASE64Intrinsics', stage)
+        self.assertNotIn('-XX:-UseBASE64Intrinsics', (ROOT / 'dev/compose.yaml').read_text())
         for workflow in ('build', 'release'):
             workflow_steps = steps(ROOT / f'.github/workflows/{workflow}.yml')
-            mitigation = next(i for i, step in enumerate(workflow_steps)
-                              if step.startswith('Disable vulnerable Base64 intrinsic\n'))
-            backend = next(i for i, step in enumerate(workflow_steps)
-                           if 'mvn -q' in step)
-            self.assertLess(mitigation, backend)
-            self.assertIn(f'JAVA_TOOL_OPTIONS={option}', workflow_steps[mitigation])
-            self.assertIn('"$GITHUB_ENV"', workflow_steps[mitigation])
+            setup = next(step for step in workflow_steps if step.startswith('Set up Java\n'))
+            self.assertIn("java-version: '25'", setup)
+            self.assertIn('verify-signature: true', setup)
+            self.assertIn('check-latest: true', setup)
+            check = next(i for i, step in enumerate(workflow_steps) if 'check-java-runtime.py' in step)
+            backend = next(i for i, step in enumerate(workflow_steps) if 'mvn -q' in step)
+            self.assertLess(check, backend)
+            self.assertNotIn('-XX:-UseBASE64Intrinsics', ''.join(workflow_steps))
+
+    def test_runtime_version_check_rejects_old_or_unidentified_jvms(self):
+        check = runpy.run_path(str(ROOT / 'scripts/security/check-java-runtime.py'))['check']
+        for version in ('25.0.5.1', '25.0.6', '25.0.6.1'):
+            self.assertEqual(check(f'openjdk version "{version}"\nTemurin-{version}+2'), version + '+2')
+        for report in ('', 'openjdk version "25.0.5.1"',
+                       'openjdk version "25.0.5.1"\nTemurin-25.0.5.1+1',
+                       'openjdk version "25.0.6-ea"\nTemurin-25.0.6+2',
+                       'openjdk version "25.0.6"\nTemurin-25.0.5+8',
+                       'openjdk version "25.0.5"\nTemurin-25.0.5+8',
+                       'openjdk version "25.0.4.1"\nTemurin-25.0.4.1+1',
+                       'openjdk version "21.0.9"\nTemurin-21.0.9+1'):
+            with self.assertRaises(ValueError):
+                check(report)
 
     def test_context_values_never_become_shell_source(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):

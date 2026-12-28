@@ -72,7 +72,7 @@ Gmail API destinations now support optional per-source folder-to-label mappings 
 
 IMAP sources now have an explicit spam/junk strategy. InboxBridge detects likely spam and junk folder names when folder lists are loaded, pre-fills editable multi-value source spam/junk folders in the admin UI, and stores `IGNORE`, `IMPORT_NORMAL`, or `IMPORT_AND_ROUTE` per source. `IMPORT_AND_ROUTE` adds every configured spam/junk source folder to the fetch list; Gmail destinations receive the `SPAM` system label instead of `INBOX`, while IMAP destinations append those messages to the configured destination spam/junk folder. Env-managed sources can use `MAIL_ACCOUNT_<n>__SPAM_JUNK_STRATEGY` and comma-separated `MAIL_ACCOUNT_<n>__SPAM_JUNK_SOURCE_FOLDERS`; the older singular `MAIL_ACCOUNT_<n>__SPAM_JUNK_SOURCE_FOLDER` remains a one-folder alias.
 
-Admin configuration backups are two-tiered. `/api/admin/config-backups/safe` returns a redacted JSON snapshot and audit-logs the export. `/api/admin/config-backups/encrypted-secrets` is admin-only, requires the existing fresh sensitive-action reauthentication window, requires explicit risk acknowledgement, encrypts the full secret-bearing snapshot to an operator-provided RSA public key using RSA-OAEP-SHA256 plus AES-256-GCM, never stores the export server-side, and audit-logs only metadata including the public key fingerprint. The response warning must continue to state that anyone who decrypts the file can access configured mailboxes.
+Admin configuration backups are two-tiered. `/api/admin/config-backups/safe` returns a redacted JSON snapshot and audit-logs the export. `/api/admin/config-backups/encrypted-secrets` is admin-only, requires the existing fresh sensitive-action reauthentication window, requires explicit risk acknowledgement, encrypts the full secret-bearing snapshot to an operator-provided ML-KEM-768 public key using the v2 AES-256-GCM envelope by default (explicit RSA-OAEP-SHA256 with at least 3072 bits selects legacy v1), never stores the export server-side, and audit-logs only metadata including the public key fingerprint. The response warning must continue to state that anyone who decrypts the file can access configured mailboxes.
 
 The source-account dialog's Gmail label pickers should use `/api/app/destination-config/gmail-labels` when the active destination is Gmail API, while retaining `INBOX` and `SPAM` as offline fallback options. This is intentionally a picker over Gmail label IDs, because Gmail API imports require label IDs rather than display names for user labels. Folder-label mapping rows should autocomplete source folders from the same detected-folder list used by the source folder pillbox whenever that list is available.
 The backend service layout is now less flat than before: the extracted
@@ -153,7 +153,7 @@ The backend polling path is now split more intentionally too: `PollingService` s
 ## Technical stack
 
 - Java 25
-- Quarkus 3.40.1.2 (LTS)
+- Quarkus 3.40.2.1 (LTS)
 - React 19 + Vite 8
 - PostgreSQL 16
 - Flyway
@@ -295,7 +295,7 @@ System polling behavior:
 - the frontend package set is intentionally kept on current stable major versions, including React 19, Vite 8, Vitest 5, jsdom 31, and Recharts 3.x
 - the 2026-10-25 dependency refresh incorporates or supersedes all 17 open Dependabot proposals. Quarkus moves directly to 3.40.1.1 LTS rather than the older proposed 3.39 line; Maven Compiler, Surefire/Failsafe, GreenMail, WebAuthn, ALTCHA, JSON, all frontend direct dependencies, and transitive frontend packages are refreshed to current stable releases. Platform-managed backend dependencies remain aligned through the Quarkus BOM. The Maven builder now tracks `maven:3.10-eclipse-temurin-25` to match the Java 25 runtime, Nginx is `1.31.8-alpine`, and build/release workflows use `actions/setup-java@v6`.
 - jsdom 31 requires Node `^22.22.2 || ^24.15.0 || >=26.0.0`; the admin package declares that engine constraint, and Docker/CI now use Node 26 LTS images. ALTCHA 2.1 exposes challenge expiry as `Number`; the response DTO preserves that signed numeric value, with regression coverage for serialized challenge verification, replay rejection, expiry tampering, and the browser's PBKDF2 counter encoding. Remote SSE tests wait explicitly for their event stream before sending events to avoid the races observed in Dependabot CI.
-- the frontend Docker build, tooling containers and GitHub Actions workflows use Node 26 LTS (26.13.1 as of 2026-11-18)
+- the frontend Docker build, tooling containers and GitHub Actions workflows use Node 26 LTS (26.15.1 as of 2026-12-28)
 - admin-ui test commands now run through `admin-ui/scripts/run-vitest.mjs`, which adds `--no-webstorage` only when the local runtime is Node 25+ so Node's built-in Web Storage does not override jsdom's browser-like storage during Vitest runs; Docker and CI now run Node 26 LTS with that flag, and the workaround should be revisited when the Node 25 + Vitest/jsdom interaction is resolved upstream
 - the normal `cd admin-ui && npm run test:run` frontend suite now uses forked Vitest workers with a default `50%` worker cap instead of forcing one worker, while CI and coverage runs stay single-worker to remain more memory-stable on stricter environments
 - the admin-ui Docker image installs the committed frontend lockfile with `npm ci`, excludes host `node_modules` and `dist` output from the build context, and no longer runs the full Vitest suite by default during `docker compose up --build`; CI remains the authoritative always-on frontend test path, while the Dockerfile keeps an opt-in `RUN_TESTS=true` build argument for explicit in-image validation because the full suite can hang after printing successful output inside container builds
@@ -1605,3 +1605,25 @@ after required CI, CodeQL and protected maintainer approval succeed. The signed
 tag triggers the existing Release workflow, which rebuilds/tests the exact tag,
 checks both ingress modes, publishes amd64/arm64 images, and attaches bundles,
 checksums and extension packages before finalizing the immutable release.
+
+## Dependency and post-quantum defaults (2026-12-28)
+
+The [dependency audit](docs/DEPENDENCIES.md) maps all eleven open Dependabot
+proposals. Ten updates are incorporated or superseded. Quarkus stays on
+patched 3.40.2.1 LTS with its BOM. Node 26.15.1 LTS, Nginx 1.31.11 and
+Temurin 25.0.5.1+2 are the current runtime baselines. Both supported Linux
+architectures now have the fixed JDK. The November Base64 workaround is
+retired. Check actual versions and signature verification when updating CI.
+
+The standard ingress and JSSE clients prefer X25519MLKEM768 in TLS 1.3.
+Keep the classical fallback, hostname checks, required mail TLS and CA trust.
+PostgreSQL 16 negotiates P-256 under verified TLS 1.3. Generated JDBC URLs use
+verify-full. External proxies negotiate their own public TLS. Existing CA
+certificates and local AES-256-GCM storage need no rotation. Encrypted admin
+exports default to ML-KEM-768 v2. RSA v1 requires explicit selection and
+at least 3072 bits. The offline Node recovery tool supports both formats.
+
+Use `./scripts/dev security-post-quantum` after deployment alongside the
+runtime checks. Use clean, sequential Maven verification and rebuild the
+PostgreSQL package after packaged H2 tests. See [setup](docs/SETUP.md#configuration-backups)
+for recovery, compatibility and key management.

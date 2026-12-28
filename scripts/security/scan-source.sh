@@ -15,7 +15,7 @@ import sys
 root, snapshot = map(Path, sys.argv[1:])
 directories = ('src/main', 'admin-ui/src', 'admin-ui/public', 'docker',
                'browser-extensions/shared/src', 'browser-extensions/chromium/src',
-               'browser-extensions/firefox/src', 'site', '.github/workflows', 'scripts/security')
+               'browser-extensions/firefox/src', 'site', '.github/workflows', 'scripts/security', 'scripts/backup')
 for directory in directories:
     shutil.copytree(root / directory, snapshot / directory,
                     ignore=shutil.ignore_patterns('.env*', '*.test.*', 'test-*', '__pycache__'))
@@ -26,7 +26,7 @@ for name in ('Dockerfile', 'docker-compose.yml', 'pom.xml', 'admin-ui/Dockerfile
     shutil.copyfile(root / name, target)
 PY
 docker run --rm -v "$snapshot:/src:ro" -v "$report_dir:/reports" \
-  -e SEMGREP_SEND_METRICS=off -w /src semgrep/semgrep:1.182.0 \
+  -e SEMGREP_SEND_METRICS=off -w /src semgrep/semgrep:1.190.0 \
   semgrep scan --metrics=off --disable-version-check --no-git-ignore \
   --config p/java --config p/javascript --config p/react \
   --config p/owasp-top-ten --config p/security-audit \

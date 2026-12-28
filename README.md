@@ -152,7 +152,7 @@ For a normal first run, these minimum values are already present in
 `.env.example`:
 
 ```dotenv
-JDBC_URL=jdbc:postgresql://postgres:5432/inboxbridge
+JDBC_URL=jdbc:postgresql://postgres:5432/inboxbridge?sslmode=verify-full&sslrootcert=/etc/inboxbridge/certs/ca.crt
 JDBC_USERNAME=inboxbridge
 JDBC_PASSWORD=inboxbridge
 PUBLIC_HOSTNAME=localhost
@@ -186,6 +186,12 @@ bind the frontend to `127.0.0.1`. After changing the initial admin password, set
 `PUBLIC_BIND_ADDRESS` to an explicit LAN/tailnet address or `0.0.0.0` if remote
 access is required. Existing installations without that variable keep their
 previous network access when upgrading.
+
+The bundled HTTPS frontend and Java mail clients prefer hybrid post-quantum
+key exchange (X25519MLKEM768) with compatible TLS 1.3 peers. Older peers can
+still use secure classical TLS. A separate HTTPS proxy controls its own TLS
+settings. See [encrypted configuration backups](docs/SETUP.md#configuration-backups)
+for offline recovery using ML-KEM-768.
 
 ### 3. Sign in
 
@@ -416,7 +422,7 @@ AI assistance was used to help design, implement, refactor, test, and document p
 ## Technology Stack
 
 - Java 25
-- Quarkus 3.40.1.1 LTS
+- Quarkus 3.40.2.1 LTS
 - React 19
 - Vite 8
 - PostgreSQL 16

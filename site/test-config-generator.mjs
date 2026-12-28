@@ -34,6 +34,13 @@ assert.equal(config.sourceFetchMode, 'IDLE')
 assert.equal(config.multiUserEnabled, false)
 
 const envText = generateEnvText(configuredInput)
+const jdbcDefault = 'jdbc:postgresql://postgres:5432/inboxbridge?sslmode=verify-full&sslrootcert=/etc/inboxbridge/certs/ca.crt'
+assert.equal(config.jdbcUrl, jdbcDefault)
+assert.ok(envText.split('\n').includes(`JDBC_URL=${jdbcDefault}`))
+assert.ok(fs.readFileSync(new URL('./index.html', import.meta.url), 'utf8')
+  .includes(`name="jdbcUrl" value="${jdbcDefault.replace('&', '&amp;')}"`))
+const externalDatabase = 'jdbc:postgresql://db.example.com:5432/mail?sslmode=verify-full'
+assert.equal(buildEnvConfig({ jdbcUrl: externalDatabase }).jdbcUrl, externalDatabase)
 assert.match(envText, /PUBLIC_HOSTNAME=inboxbridge\.example\.com/)
 assert.match(envText, /PUBLIC_PORT=9443/)
 assert.doesNotMatch(envText, /PUBLIC_BASE_URL=/)

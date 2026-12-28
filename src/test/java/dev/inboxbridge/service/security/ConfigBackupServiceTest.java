@@ -3,6 +3,7 @@ package dev.inboxbridge.service.security;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16,6 +17,7 @@ import java.util.Base64;
 import java.util.List;
 
 import javax.crypto.Cipher;
+import javax.crypto.KEM;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.OAEPParameterSpec;
 import javax.crypto.spec.PSource;
@@ -27,6 +29,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import dev.inboxbridge.dto.ConfigBackupExportRequest;
+import dev.inboxbridge.dto.EncryptedConfigBackupView;
 import dev.inboxbridge.dto.SecretManagementStatusView;
 import dev.inboxbridge.persistence.AppUser;
 import dev.inboxbridge.persistence.AppUserRepository;
@@ -87,21 +90,24 @@ class ConfigBackupServiceTest {
     void encryptedSecretsBackupEncryptsSecretSnapshotAndAuditsMetadataOnly() throws Exception {
         InMemoryAuditRepository auditRepository = new InMemoryAuditRepository();
         ConfigBackupService service = configuredService(auditRepository, true, true);
-        KeyPair keyPair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+        KeyPair keyPair = KeyPairGenerator.getInstance("ML-KEM-768").generateKeyPair();
 
         var backup = service.encryptedSecretsBackup(
                 admin(),
                 session(),
                 new ConfigBackupExportRequest(publicKeyPem(keyPair), true));
 
-        assertEquals("RSA-OAEP-SHA256 + AES-256-GCM", backup.algorithm());
+        assertEquals("ML-KEM-768 + AES-256-GCM", backup.algorithm());
+        assertEquals("inboxbridge-encrypted-config-backup-v2", backup.format());
+        assertNull(backup.encryptedKey());
+        assertEquals(1088, Base64.getDecoder().decode(backup.encapsulation()).length);
         assertTrue(backup.warning().contains("Anyone who decrypts the file can access configured mailboxes"));
         assertEquals(fingerprint(keyPair), backup.publicKeyFingerprint());
         assertEquals("ENCRYPTED_SECRETS", auditRepository.values.get(0).exportType);
         assertTrue(auditRepository.values.get(0).encrypted);
         assertEquals(backup.publicKeyFingerprint(), auditRepository.values.get(0).publicKeyFingerprint);
 
-        JsonNode plaintext = decryptBackup(keyPair, backup.encryptedKey(), backup.nonce(), backup.ciphertext());
+        JsonNode plaintext = decryptPostQuantumBackup(keyPair, backup);
         assertTrue(plaintext.path("includesSecrets").asBoolean());
         assertEquals("decrypted:user-bridge:4:source-a:password",
                 plaintext.path("sourceMailboxes").get(0).path("password").asText());
@@ -111,6 +117,107 @@ class ConfigBackupServiceTest {
                 plaintext.path("gmailConfigs").get(0).path("clientSecret").asText());
         assertEquals("decrypted:GOOGLE:gmail-destination:refresh",
                 plaintext.path("oauthCredentials").get(0).path("refreshToken").asText());
+    }
+
+    @Test
+    void postQuantumBackupsUseFreshEncapsulationsAndNonces() throws Exception {
+        var service = configuredService(new InMemoryAuditRepository(), false, false);
+        var keyPair = KeyPairGenerator.getInstance("ML-KEM-768").generateKeyPair();
+        var request = new ConfigBackupExportRequest(publicKeyPem(keyPair), true);
+        var first = service.encryptedSecretsBackup(admin(), session(), request);
+        var second = service.encryptedSecretsBackup(admin(), session(), request);
+        org.junit.jupiter.api.Assertions.assertNotEquals(first.encapsulation(), second.encapsulation());
+        org.junit.jupiter.api.Assertions.assertNotEquals(first.nonce(), second.nonce());
+        org.junit.jupiter.api.Assertions.assertNotEquals(first.ciphertext(), second.ciphertext());
+        assertEquals(decryptPostQuantumBackup(keyPair, first).path("sourceMailboxes"),
+                decryptPostQuantumBackup(keyPair, second).path("sourceMailboxes"));
+    }
+
+    @Test
+    void postQuantumBackupRejectsWrongRecipientAndTampering() throws Exception {
+        var service = configuredService(new InMemoryAuditRepository(), false, false);
+        var keyPair = KeyPairGenerator.getInstance("ML-KEM-768").generateKeyPair();
+        var backup = service.encryptedSecretsBackup(admin(), session(),
+                new ConfigBackupExportRequest(publicKeyPem(keyPair), true));
+        var wrongKey = KeyPairGenerator.getInstance("ML-KEM-768").generateKeyPair();
+        assertThrows(javax.crypto.AEADBadTagException.class, () -> decryptPostQuantumBackup(wrongKey, backup));
+        for (String field : List.of("encapsulation", "nonce", "ciphertext", "fingerprint")) {
+            var changed = new EncryptedConfigBackupView(backup.generatedAt(), backup.algorithm(),
+                    field.equals("fingerprint") ? "wrong-fingerprint" : backup.publicKeyFingerprint(), null,
+                    field.equals("nonce") ? flip(backup.nonce()) : backup.nonce(),
+                    field.equals("ciphertext") ? flip(backup.ciphertext()) : backup.ciphertext(),
+                    backup.warning(), backup.format(),
+                    field.equals("encapsulation") ? flip(backup.encapsulation()) : backup.encapsulation());
+            assertThrows(javax.crypto.AEADBadTagException.class, () -> decryptPostQuantumBackup(keyPair, changed), field);
+        }
+    }
+
+    @Test
+    void invalidRecipientIsRejectedBeforeSecretsAreRead() throws Exception {
+        var audits = new InMemoryAuditRepository();
+        var service = configuredService(audits, false, false);
+        service.secretEncryptionService = org.mockito.Mockito.mock(SecretEncryptionService.class);
+        for (String algorithm : List.of("RSA", "ML-KEM-512", "ML-KEM-1024", "EC")) {
+            var keyPair = KeyPairGenerator.getInstance(algorithm).generateKeyPair();
+            assertThrows(IllegalArgumentException.class, () -> service.encryptedSecretsBackup(admin(), session(),
+                    new ConfigBackupExportRequest(publicKeyPem(keyPair), true)), algorithm);
+        }
+        for (String key : new String[] {null, "", "not a public key", "-----BEGIN PUBLIC KEY-----\n!\n-----END PUBLIC KEY-----"}) {
+            assertThrows(IllegalArgumentException.class, () -> service.encryptedSecretsBackup(admin(), session(),
+                    new ConfigBackupExportRequest(key, true)));
+        }
+        assertThrows(IllegalArgumentException.class, () -> service.encryptedSecretsBackup(admin(), session(),
+                new ConfigBackupExportRequest("key", true, "unsupported")));
+        org.mockito.Mockito.verifyNoInteractions(service.secretEncryptionService);
+        assertTrue(audits.values.isEmpty());
+    }
+
+    @Test
+    void rsaCompatibilityRequiresExplicitSelectionAndStrongKey() throws Exception {
+        var service = configuredService(new InMemoryAuditRepository(), false, false);
+        var generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        var weak = generator.generateKeyPair();
+        assertThrows(IllegalArgumentException.class, () -> service.encryptedSecretsBackup(admin(), session(),
+                new ConfigBackupExportRequest(publicKeyPem(weak), true, "RSA-OAEP-SHA256")));
+        generator.initialize(3072);
+        var keyPair = generator.generateKeyPair();
+        var backup = service.encryptedSecretsBackup(admin(), session(),
+                new ConfigBackupExportRequest(publicKeyPem(keyPair), true, "RSA-OAEP-SHA256"));
+        assertEquals("RSA-OAEP-SHA256 + AES-256-GCM", backup.algorithm());
+        assertEquals("inboxbridge-encrypted-config-backup-v1", backup.format());
+        assertNull(backup.encapsulation());
+        assertTrue(decryptBackup(keyPair, backup.encryptedKey(), backup.nonce(), backup.ciphertext())
+                .path("includesSecrets").asBoolean());
+    }
+
+    @Test
+    void omittedJsonKeyAlgorithmUsesPostQuantumDefault() throws Exception {
+        var keyPair = KeyPairGenerator.getInstance("ML-KEM-768").generateKeyPair();
+        var mapper = new ObjectMapper();
+        var request = mapper.readValue(mapper.writeValueAsString(java.util.Map.of(
+                "publicKeyPem", publicKeyPem(keyPair), "riskAcknowledged", true)), ConfigBackupExportRequest.class);
+        var service = configuredService(new InMemoryAuditRepository(), false, false);
+        assertEquals("ML-KEM-768 + AES-256-GCM",
+                service.encryptedSecretsBackup(admin(), session(), request).algorithm());
+    }
+
+    private static String flip(String encoded) {
+        var bytes = Base64.getDecoder().decode(encoded);
+        bytes[0] ^= 1;
+        return Base64.getEncoder().encodeToString(bytes);
+    }
+
+    private static JsonNode decryptPostQuantumBackup(KeyPair keyPair, EncryptedConfigBackupView backup) throws Exception {
+        var key = KEM.getInstance("ML-KEM-768").newDecapsulator(keyPair.getPrivate())
+                .decapsulate(Base64.getDecoder().decode(backup.encapsulation()), 0, 32, "AES");
+        var cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, Base64.getDecoder().decode(backup.nonce())));
+        // Independently encode the documented envelope header, rather than call
+        // the production helper, so changing the format breaks this regression.
+        cipher.updateAAD(("inboxbridge-encrypted-config-backup-v2\nML-KEM-768 + AES-256-GCM\n"
+                + backup.publicKeyFingerprint()).getBytes(StandardCharsets.UTF_8));
+        return new ObjectMapper().readTree(cipher.doFinal(Base64.getDecoder().decode(backup.ciphertext())));
     }
 
     private static ConfigBackupService configuredService(

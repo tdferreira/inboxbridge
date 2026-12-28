@@ -36,7 +36,7 @@ into `SECURITY_TOKEN_ENCRYPTION_KEY`.
 The minimum local bootstrap values are:
 
 ```dotenv
-JDBC_URL=jdbc:postgresql://postgres:5432/inboxbridge
+JDBC_URL=jdbc:postgresql://postgres:5432/inboxbridge?sslmode=verify-full&sslrootcert=/etc/inboxbridge/certs/ca.crt
 JDBC_USERNAME=inboxbridge
 JDBC_PASSWORD=inboxbridge
 PUBLIC_HOSTNAME=localhost
@@ -45,6 +45,17 @@ SECRET_PROVIDER_MODE=LOCAL
 SECURITY_TOKEN_ENCRYPTION_KEY=<base64-32-byte-key>
 SECURITY_TOKEN_ENCRYPTION_KEY_ID=v1
 ```
+
+If you set `JDBC_URL` in an existing installation, check that it uses
+`sslmode=verify-full` with the correct CA file and a hostname on the database
+certificate. An explicit URL overrides the default and is never rewritten.
+
+InboxBridge prefers hybrid X25519MLKEM768 key exchange in TLS 1.3, retaining
+verified classical TLS for peers without hybrid support. Keep the Temurin and
+OpenSSL named group defaults. If you terminate HTTPS at an external reverse
+proxy, configure hybrid TLS there too. Existing CA and leaf certificates
+continue to authenticate endpoints with RSA. No CA rotation is required.
+The bundled PostgreSQL 16 server uses classical P-256 with verified TLS 1.3.
 
 When you later rotate the local encryption key, move the previous key into
 `SECURITY_TOKEN_ENCRYPTION_LEGACY_KEYS` as a comma-separated
@@ -363,12 +374,41 @@ Use the encrypted secret tier only for controlled recovery storage. It requires:
 - an authenticated admin browser session
 - fresh passkey or password reauthentication through the existing secret-management step-up flow
 - explicit acknowledgement that the export grants mailbox access to anyone who can decrypt it
-- an operator-owned RSA public key in PEM format
+- an operator-owned ML-KEM-768 public key in X.509 SubjectPublicKeyInfo PEM format
 
-The server encrypts the full snapshot to that public key with
-`RSA-OAEP-SHA256 + AES-256-GCM`, returns the encrypted payload directly, and
-does not store the secret-bearing export server-side. InboxBridge audit-logs the
-export metadata and public-key fingerprint only.
+On a trusted offline machine with OpenSSL 3.5 or later, generate a fresh key
+pair in a private directory. Use new file names to avoid replacing an existing
+recovery key.
+
+```bash
+umask 077
+openssl genpkey -algorithm ML-KEM-768 -out backup-key.pem
+openssl pkey -in backup-key.pem -pubout -out backup-public.pem
+```
+
+Keep `backup-key.pem` offline and separate from the backup. Send only the
+contents of `backup-public.pem` as `publicKeyPem`, with `riskAcknowledged`
+set to `true`, in the authenticated JSON POST to
+`/api/admin/config-backups/encrypted-secrets`. Omit `keyAlgorithm` or set it
+to `ML-KEM-768`. Save the entire response as `backup.json`. The server
+returns a version 2 ML-KEM-768 and AES-256-GCM envelope. It stores only audit
+metadata including the public-key fingerprint.
+
+**Existing RSA clients** must now set `"keyAlgorithm": "RSA-OAEP-SHA256"`
+explicitly and supply an RSA key of at least 3072 bits for new version 1
+exports. These use classical key wrapping. Previously exported RSA backups
+remain readable.
+
+Recover either format offline with Node 26 LTS, using a new output file on
+a protected volume. The recovery script verifies the recipient and authenticates
+the entire backup before creating the file with owner-only permissions.
+
+```bash
+node scripts/backup/decrypt-config-backup.mjs backup.json backup-key.pem recovered.json
+```
+
+The recovered JSON contains the configuration in plaintext. Recovery does
+not import it into a running instance or change your database encryption key.
 
 Treat the decrypted file like mailbox credentials. Store it offline, restrict
 access tightly, and rotate mailbox passwords or OAuth grants if it is exposed.

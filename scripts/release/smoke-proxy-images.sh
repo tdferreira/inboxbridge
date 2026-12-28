@@ -1,6 +1,7 @@
 #!/bin/sh
 # Verify the existing HTTP proxy deployment contract with disposable data only.
 set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 : "${BACKEND_IMAGE:?Set BACKEND_IMAGE}"
 : "${FRONTEND_IMAGE:?Set FRONTEND_IMAGE}"
 task_tmp=$(mktemp -d "${TMPDIR:-/tmp}/inboxbridge-proxy-smoke.XXXXXX")
@@ -66,8 +67,8 @@ if docker run --rm --network none -e PUBLIC_HOSTNAME=inboxbridge.example.test \
   echo 'Frontend silently downgraded to HTTP without an explicit TLS_ENABLED=false.' >&2; exit 1
 fi
 compose up -d
-compose exec -T inboxbridge java -XX:+PrintFlagsFinal -version > "$task_tmp/java-flags.txt" 2>&1
-grep -Eq 'bool[[:space:]]+UseBASE64Intrinsics[[:space:]]+=[[:space:]]+false' "$task_tmp/java-flags.txt"
+compose exec -T inboxbridge java -version > "$task_tmp/java-version.txt" 2>&1
+python3 "$root/scripts/security/check-java-runtime.py" < "$task_tmp/java-version.txt"
 address=$(compose port frontend 8080)
 ready=false
 for attempt in $(seq 1 90); do

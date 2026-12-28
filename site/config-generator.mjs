@@ -1,7 +1,7 @@
 const DEFAULTS = {
   publicHostname: 'localhost',
   publicPort: '3000',
-  jdbcUrl: 'jdbc:postgresql://postgres:5432/inboxbridge',
+  jdbcUrl: 'jdbc:postgresql://postgres:5432/inboxbridge?sslmode=verify-full&sslrootcert=/etc/inboxbridge/certs/ca.crt',
   jdbcUsername: 'inboxbridge',
   jdbcPassword: 'inboxbridge',
   encryptionKeyId: 'v1',

@@ -30,6 +30,103 @@ Dependabot provides update visibility, but cannot express this dynamic policy.
 Its proposals still need lifecycle/security review and checks for image strings
 embedded in test code.
 
+## Audit dated 2026-12-28
+
+The GitHub CLI listed eleven open Dependabot PRs. Their proposed changes
+were reviewed together. Ten are included or superseded by compatible updates.
+PR #128 proposes a major framework migration. InboxBridge stays on the
+[patched Quarkus 3.40 LTS line](https://quarkus.io/blog/quarkus-3-40-2-1-released/)
+for CVE-2026-121840 and CVE-2026-121844. This keeps the managed platform
+aligned and avoids mixing a Quarkus 4 migration into the security update.
+
+| PR | Dependency | Proposed | Selected |
+| --- | --- | --- | --- |
+| #124 | Testing Library jest-dom | 8.0.0 | 8.0.0 |
+| #127 | GreenMail JUnit 5 | 2.1.16 | 2.1.19 |
+| #128 | Quarkus BOM and plugin | 4.0.1 | 3.40.2.1 LTS |
+| #129 | Vite | 8.4.0 | 8.4.6 |
+| #130 | Recharts | 3.11.3 | 3.11.3 |
+| #131 | Vitest V8 coverage | 5.1.2 | 5.1.2 with matching Vitest |
+| #132 | React Router DOM | 7.18.7 | 7.18.8 |
+| #133 | actions/setup-node | 7.2.0 | 7.2.0, pinned commit |
+| #134 | Nginx Alpine | 1.31.11 | 1.31.11 across all frontend builds |
+| #135 | es-toolkit | 1.54.0 | 1.54.0 via Recharts |
+| #136 | actions/upload-pages-artifact | 5.0.1 | 5.0.1, pinned commit |
+
+The single open Dependabot alert concerned [es-toolkit](https://github.com/advisories/GHSA-mc5p-3gj7-h877).
+The lockfile is above the 1.53.1 fix. Also reviewed the [Nginx security
+advisories](https://nginx.org/en/security_advisories.html) for the selected patch.
+The frontend uses Node 26.15.1 LTS, npm 12.2.3, jsdom 31.3.0 and React plugin
+6.4.0. Firefox signing uses web-ext 10.10.0. The backend uses Maven 3.10.3,
+Surefire and Failsafe 3.7.0 and org.json 20261213. PostgreSQL stays on the
+16.16 patch with the existing data layout. Bootstrap uses Alpine 3.25.1.
+OpenBao 2.7.4 and Vault Community 2.2.3 are test-only containers. The source
+scanner uses Semgrep 1.190.0.
+
+### Temurin and transport
+
+The [Temurin November security update](https://adoptium.net/news/2026/11/temurin-november-2026-cspu-java4shell)
+fixes CVE-2026-114938. Both Linux amd64 and arm64 Maven and JRE images reported
+25.0.5.1+2. The Base64 intrinsic workaround is retired. The build and runtime
+manifests are pinned by digest. Their publication dates (December 17 and 21)
+precede the [Adoptium build infrastructure announcement](https://github.com/adoptium/adoptium.net/pull/1606).
+This timing alone cannot establish provenance. Recheck upstream guidance
+before updating the pins. CI requests signature verification and checks
+the installed version before invoking Maven. Both smoke modes verify the JRE.
+
+[JSSE](https://www.oracle.com/java/technologies/javase/25-0-5-relnotes.html)
+and [Nginx with OpenSSL 3.5](https://blog.nginx.org/blog/pqc-nginx) prefer
+X25519MLKEM768 with compatible peers. The TLS smoke check verified the CA,
+hostname and TLS 1.3 group for Nginx and Quarkus, a hybrid-only connection,
+classical X25519 fallback, a classical-first offer to Nginx and TLS 1.2
+compatibility at the edge. Synthetic GreenMail IMAPS delivery negotiated
+X25519MLKEM768 by default and X25519 in a separate classical-only run.
+Untrusted certificates remained rejected on credential-bearing connections.
+
+[PostgreSQL 16](https://www.postgresql.org/docs/16/runtime-config-connection.html#GUC-SSL-ECDH-CURVE)
+uses a single ECDH curve. The local database negotiated TLS 1.3 with P-256.
+The setup generator and example use `sslmode=verify-full` with the public CA.
+Existing overrides and external reverse proxies remain operator-controlled.
+Default certificate authentication remains RSA. Local secret storage stays
+AES-256-GCM. New encrypted exports default to ML-KEM-768 and AES-256-GCM.
+See [backup recovery](SETUP.md#configuration-backups) for the RSA opt-in.
+
+### Compatibility and residual findings
+
+- A clean build passed 827 backend tests and 34 packaged API tests. Frontend
+  validation passed 695 tests with V8 coverage, the production build, peer
+  checks, the 81 Chromium and 11 Firefox tests and public-site generation.
+  Four recovery tests passed. Java-generated ML-KEM and RSA test exports
+  also decrypted successfully in the offline Node tool. Both release image
+  modes and the isolated development deployment passed runtime checks.
+- npm reported no audit findings or outdated direct dependencies. OSV returned
+  one advisory across 326 resolved Maven coordinates.
+  [OpenTelemetry API 1.62.0](https://github.com/advisories/GHSA-ccrj-gw8r-854m)
+  can spend excessive CPU parsing W3C tracestate. The fix is in 1.67.0.
+  There is no Quarkus OpenTelemetry extension or explicit trace extraction
+  in this application. Retain the BOM and revisit with the next LTS patch.
+- Trivy 0.77.0 found no HIGH or CRITICAL matches in the rebuilt local release
+  images after upgrading Ubuntu login/passwd and the Nginx Alpine packages.
+  Bootstrap upgrades BusyBox alongside OpenSSL. Repeat scans after rebuilds
+  and for each published architecture.
+- The upstream PostgreSQL 16.16 image still has HIGH and CRITICAL matches.
+  Critical ones include libxml2 (CVE-2026-6653, no Debian fix reported) and
+  Go TLS inside gosu (CVE-2025-68121). The application does not send XML to
+  PostgreSQL for parsing. The entrypoint uses gosu to drop privileges and
+  PostgreSQL handles database TLS. Keep the database private and refresh
+  upstream patches. No database or volume migration was attempted.
+- Build-only Maven and Node images still report OS, bundled Go and npm
+  findings. Test-only OpenBao and Vault images retain BusyBox, go-jose and
+  Snowflake driver findings. The tests exercise transit encryption with
+  ephemeral data. They do not configure JWT authentication or Snowflake.
+  These matches are outside the shipped application images.
+- Semgrep ran 421 rules on 647 files. Eleven warnings cover five forwarded
+  host uses, five unauthenticated mail capability probe operations and the
+  JCA RSA-OAEP transformation for legacy exports. See the [security
+  review](SECURITY_REVIEW.md#scan-scope-and-triage) for applicability.
+  Semgrep reported a shell parser warning for `docker/cert-init.sh`. Shell
+  syntax, certificate isolation and repeated startup passed separately.
+
 ## Audit dated 2026-11-18
 
 The nine open Dependabot PRs were reviewed together. The working tree includes

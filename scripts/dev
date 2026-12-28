@@ -60,9 +60,12 @@ case "$command" in
     compose cp cert-init:/certs/ca.crt .dev-local/ca.crt
     python3 scripts/security/test-runtime.py --ca-file .dev-local/ca.crt --project "$DEV_PROJECT" "$@"
     ;;
+  security-post-quantum)
+    compose exec -T postgres sh -s < scripts/security/test-post-quantum.sh
+    ;;
   status) compose ps ;;
   logs) compose logs "$@" ;;
   ca) compose cp cert-init:/certs/ca.crt .dev-local/ca.crt ;;
   config) compose config --quiet ;;
-  *) printf '%s\n' 'Usage: ./scripts/dev {doctor|test-backend|test-frontend|build|up|down|status|logs|ca|backend <mvn args>|frontend <command...>|config}' ;;
+  *) printf '%s\n' 'Usage: ./scripts/dev {doctor|test-backend|test-frontend|build|up|down|status|logs|ca|security-static|security-runtime|security-post-quantum|backend <mvn args>|frontend <command...>|config}' ;;
 esac

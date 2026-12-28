@@ -42,25 +42,28 @@ jobs:
         with:
           persist-credentials: false
 
-      # Keep the Java4Shell workaround until Linux Temurin 25.0.5.1 is available.
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25'
+          verify-signature: true
           check-latest: true
           cache: maven
 
-      - name: Disable vulnerable Base64 intrinsic
-        run: echo 'JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics' >> "$GITHUB_ENV"
+      - name: Verify the Temurin security patch before running Maven
+        run: java -version 2>&1 | python3 scripts/security/check-java-runtime.py
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
           check-latest: true
           cache: npm
           cache-dependency-path: admin-ui/package-lock.json
+
+      - name: Check offline configuration backup recovery
+        run: node --test scripts/backup/decrypt-config-backup.test.mjs
 
       - name: Update npm
         working-directory: admin-ui

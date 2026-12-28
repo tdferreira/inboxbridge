@@ -73,8 +73,11 @@ the namespaced stack using only the exported public CA and anonymous requests.
 The frontend tooling installs the npm version declared in package.json inside
 its disposable container, not on macOS.
 
-The backend currently retains Eclipse Temurin Java 25 and disables Base64
-intrinsics with `JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics` to mitigate
-Java4Shell (CVE-2026-114938) while the patched Temurin Linux images are pending.
-Preserve that option in custom JVM settings. See `docs/DEPENDENCIES.md` for
-the checked versions, upstream gap and criteria for removing the workaround.
+The backend requires Eclipse Temurin 25.0.5.1+2 or a later patched Java 25.
+The development builder and runtime pin multi-platform images. The Java4Shell
+workaround is retired. See [the audit](../docs/DEPENDENCIES.md).
+
+After `./scripts/dev up`, run `./scripts/dev security-post-quantum` to check
+CA and hostname verification, hybrid TLS and classical compatibility inside
+the development network. Run `./scripts/dev frontend node --test ../scripts/backup/decrypt-config-backup.test.mjs`
+for offline recovery tests. These checks use synthetic data.
