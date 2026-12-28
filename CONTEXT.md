@@ -1672,3 +1672,5 @@ storage, JDBC hybrid TLS, classical fallback and fresh installation.
 Recheck the shipped configuration after any changes. Manual Build runs
 also compare resolved Maven and npm dependency versions.
 Keep PQC for database traffic first in the release guide's reasons for 18.
+Keep the PostgreSQL rehearsal flags under `test.inboxbridge.*`. Quarkus
+rejects unknown `inboxbridge.*` settings when the real application starts.

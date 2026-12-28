@@ -185,7 +185,10 @@ class ContainerReleaseTests(unittest.TestCase):
         self.assertIn("user_handle='legacy-handle'",smoke)
         for name in ('build','release'):
             workflow=(ROOT/f'.github/workflows/{name}.yml').read_text()
-            prepare=workflow.index('-Dinboxbridge.test.legacyDump="$RUNNER_TEMP/released.dump"')
+            prepare=workflow.index('-Dtest.inboxbridge.legacyDump="$RUNNER_TEMP/released.dump"')
+            self.assertIn('-Dtest.inboxbridge.postgres.image=postgres:18.', workflow)
+            self.assertIn('Postgres*QuarkusTest,AdminSecretManagementTransitQuarkusTest,PostgresUpgradeTest', workflow)
+            self.assertNotIn('-Dinboxbridge.test.', workflow)
             exercise=workflow.index('LEGACY_DUMP="$RUNNER_TEMP/released.dump" sh scripts/release/smoke-images.sh')
             self.assertLess(prepare,exercise)
             candidate=workflow.index('LEGACY_DUMP="$RUNNER_TEMP/released.dump" bash scripts/validation/test-postgres18-compose.sh')

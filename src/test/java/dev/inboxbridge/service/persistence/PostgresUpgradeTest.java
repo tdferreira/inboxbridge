@@ -15,7 +15,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /** Rehearse a logical upgrade using disposable databases and the project's actual migration history. */
-@EnabledIfSystemProperty(named = "inboxbridge.test.postgres.image", matches = "postgres:(18[.]7|19[.]0)")
+@EnabledIfSystemProperty(named = "test.inboxbridge.postgres.image", matches = "postgres:(18[.]7|19[.]0)")
 class PostgresUpgradeTest {
 
     private static final String INSERT = """
@@ -35,7 +35,7 @@ class PostgresUpgradeTest {
     void everyReleasedSchemaRetainsAccountsCredentialsAndImportsAcrossBothUpgradePaths() throws Exception {
         try (var network = Network.newNetwork();
                 var source = database("postgres:16.16", network, "old-db");
-                var target = database(System.getProperty("inboxbridge.test.postgres.image"), network, "new-db")) {
+                var target = database(System.getProperty("test.inboxbridge.postgres.image"), network, "new-db")) {
             source.start();
             try (var connection = DriverManager.getConnection(source.getJdbcUrl(), source.getUsername(), source.getPassword());
                     var sql = connection.createStatement()) {
@@ -65,7 +65,7 @@ class PostgresUpgradeTest {
                             """.formatted(identity, value));
                     // Pass the oldest populated schema to the Compose smoke test
                     // before migration. Only the CI rehearsal requests this file.
-                    String fixture = System.getProperty("inboxbridge.test.legacyDump");
+                    String fixture = System.getProperty("test.inboxbridge.legacyDump");
                     if (version == 45 && fixture != null) {
                         var dump = source.execInContainer("pg_dump", "-U", source.getUsername(), "-Fc",
                                 "--exclude-table-data=public.oauth_credential",
@@ -113,7 +113,7 @@ class PostgresUpgradeTest {
 
     @Test
     void restorePreservesHistorySequencesAndDestinationIsolation() throws Exception {
-        String image = System.getProperty("inboxbridge.test.postgres.image");
+        String image = System.getProperty("test.inboxbridge.postgres.image");
         int expectedMajor = Integer.parseInt(image.substring("postgres:".length(), image.indexOf('.')));
         try (var network = Network.newNetwork();
                 var source = database("postgres:16.16", network, "old-db");

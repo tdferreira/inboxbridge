@@ -86,7 +86,7 @@ jobs:
         run: mvn -q -Dit.test='*QuarkusIT' verify
 
       - name: Rehearse released database schemas and PostgreSQL restore
-        run: mvn -q -Dinboxbridge.test.postgres.image=postgres:18.7 -Dinboxbridge.test.legacyDump="$RUNNER_TEMP/released.dump" -Dtest='Postgres*QuarkusTest,AdminSecretManagementTransitQuarkusTest,PostgresUpgradeTest' test
+        run: mvn -q -Dtest.inboxbridge.postgres.image=postgres:18.7 -Dtest.inboxbridge.legacyDump="$RUNNER_TEMP/released.dump" -Dtest='Postgres*QuarkusTest,AdminSecretManagementTransitQuarkusTest,PostgresUpgradeTest' test
 
       - name: Check workflow security regressions
         run: python3 scripts/security/test-workflows.py

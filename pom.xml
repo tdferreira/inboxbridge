@@ -229,12 +229,13 @@
     </build>
 
     <profiles>
-        <!-- Standalone Flyway needs the driver module that Quarkus normally adds during augmentation. -->
+        <!-- Standalone Flyway needs the module Quarkus adds during augmentation.
+             Keep test switches outside the strictly mapped inboxbridge.* namespace. -->
         <profile>
             <id>postgres-rehearsal</id>
             <activation>
                 <property>
-                    <name>inboxbridge.test.postgres.image</name>
+                    <name>test.inboxbridge.postgres.image</name>
                 </property>
             </activation>
             <dependencies>
