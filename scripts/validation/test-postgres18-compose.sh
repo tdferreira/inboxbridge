@@ -56,6 +56,9 @@ export LEGACY_PGDATA=/var/lib/postgresql/data
 if [[ $mode == --database-only ]]; then
   # Cover the second historical layout and let plain down stop a live server.
   LEGACY_PGDATA+=/pgdata
+  # Create disposable mounts before Docker takes ownership of the fixture.
+  mkdir -p certs/probe-{state,target,empty}
+  chmod 711 certs/probe-target  # postgres must traverse the private mount root.
 fi
 cat > docker-compose.yml <<'YAML'
 services:
@@ -162,11 +165,25 @@ if [[ $mode == --database-only ]]; then
   # Repeat only the offline workers with disposable mounts. Never start the
   # runtime or its healthcheck, and present an empty volume after restore.
   docker compose down
-  probe_state="$PWD/certs/probe-state:/var/lib/inboxbridge-state"
-  probe_target="$PWD/certs/probe-target"
-  docker compose run --rm --no-deps -v "$probe_state" -v "$probe_target:/upgrade" postgres-export
-  docker compose run --rm --no-deps -v "$probe_state" -v "$probe_target:/var/lib/postgresql" postgres-restore
-  if docker compose run --rm --no-deps -v "$probe_state" -v "$PWD/certs/probe-empty:/upgrade" \
+  # Replace entire mount definitions. Compose run -v can retain volume.nocopy
+  # on a replacement bind mount, which Docker rejects.
+  python3 - <<'PY'
+import json
+from pathlib import Path
+config = json.loads(Path('docker-compose.yml').read_text())
+for name in ('postgres-export', 'postgres-restore'):
+    for mount in config['services'][name]['volumes']:
+        if mount['target'] == '/var/lib/inboxbridge-state':
+            mount['source'] = str(Path.cwd() / 'certs/probe-state')
+        elif mount['source'] == 'postgres18_data':
+            target = mount['target']
+            mount.clear()
+            mount.update(type='bind', target=target, source=str(Path.cwd() / 'certs/probe-target'))
+Path('probe.json').write_text(json.dumps(config))
+PY
+  docker compose -f probe.json run --rm --no-deps postgres-export
+  docker compose -f probe.json run --rm --no-deps postgres-restore
+  if docker compose -f probe.json run --rm --no-deps -v "$PWD/certs/probe-empty:/upgrade" \
       postgres-export > probe.log 2>&1; then
     echo 'Replayed the source after losing the target before its first healthcheck' >&2
     exit 1
