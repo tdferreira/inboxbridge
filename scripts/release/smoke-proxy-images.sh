@@ -93,7 +93,12 @@ for name in ('content-security-policy:','strict-transport-security:','x-content-
  assert name in headers, name
 PY
 test "$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' -H 'Host: wrong.example.test' "http://$address/")" = 421
-status=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' -H 'Host: inboxbridge.example.test' "http://$address/api/auth/me")
+status=$(curl --noproxy '*' -s -o /dev/null -D "$task_tmp/api-headers" \
+  -H 'X-InboxBridge-Key-Exchange: classical' -w '%{http_code}' -H 'Host: inboxbridge.example.test' "http://$address/api/auth/me")
+if grep -qi '^X-InboxBridge-Key-Exchange:' "$task_tmp/api-headers"; then
+  echo 'HTTP proxy claimed to know the public TLS exchange.' >&2
+  exit 1
+fi
 case "$status" in 401|403) ;; *) echo 'Proxy exposed an authenticated route.' >&2; exit 1;; esac
 for service in inboxbridge frontend; do
   test "$(compose exec -T "$service" id -u)" != 0

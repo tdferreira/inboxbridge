@@ -87,6 +87,57 @@ class WorkflowSecurityTests(unittest.TestCase):
                 script = step.partition("        run:")[2]
                 self.assertNotIn("${{", script, step.splitlines()[0])
 
+    def test_release_notes_include_tagged_upgrade_guide_and_generated_history(self):
+        workflow = ROOT / ".github/workflows/release.yml"
+        step = next(item for item in steps(workflow) if item.startswith("Generate release notes\n"))
+        script = "\n".join(line[10:] for line in step.split("        run: |\n", 1)[1].splitlines())
+        # Exercise the actual rendering commands without GitHub or credentials.
+        stubs = """
+gh() { echo '{}'; }
+jq() { echo 'Generated changes https://github.com/example/bridge/compare/old...new'; }
+"""
+        for tag in ("v1.2.3", "v1.2.3-rc.1"):
+            with self.subTest(tag=tag), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "docs").mkdir()
+                guide = (ROOT / "docs/UPGRADE.md").read_text()
+                (root / "docs/UPGRADE.md").write_text(guide)
+                base = f"https://github.com/example/bridge/blob/{tag}"
+                env = dict(PATH=os.environ["PATH"], TAG_NAME=tag, DOCS_BASE_URL=base,
+                           REPOSITORY="example/bridge", RELEASE_BUNDLE=f"inboxbridge-{tag}.zip",
+                           RELEASE_CHECKSUM=f"inboxbridge-{tag}.sha256", CHROME_PACKAGE="chrome.zip",
+                           FIREFOX_PACKAGE="firefox.xpi", BACKEND_REPOSITORY="example/backend",
+                           FRONTEND_REPOSITORY="example/frontend", GITHUB_OUTPUT=str(root / "output"))
+                result = subprocess.run(["bash", "-c", stubs + script], cwd=root, env=env,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                notes = (root / "release-notes.md").read_text()
+                self.assertTrue(notes.startswith("## Upgrading InboxBridge"))
+                self.assertIn(f"   release={tag}\n", notes)
+                self.assertNotIn("vX.Y.Z", notes)
+                self.assertIn('sha256sum -c "inboxbridge-${release}.sha256"', notes)
+                self.assertIn("docker compose down && docker compose up -d", notes)
+                self.assertIn("Never run `docker compose down -v`", notes)
+                self.assertIn("X25519MLKEM768", notes)
+                self.assertIn("### Why PostgreSQL 18?\n\n- **Post-quantum cryptography (PQC)", notes)
+                self.assertIn("encrypted database traffic today", notes)
+                self.assertIn("secure classical TLS", notes)
+                self.assertIn("14 November 2030", notes)
+                self.assertLess(notes.index("### Why PostgreSQL 18?"), notes.index("## Install And Artifacts"))
+                self.assertIn(f"{base}/docs/UPGRADE.md", notes)
+                self.assertIn("Generated changes https://github.com/example/bridge/compare/old...new", notes)
+                self.assertEqual((root / "output").read_text(), "notes_file=release-notes.md\n")
+                for link in re.findall(r"\]\(([^)]+)\)", guide):
+                    if link.startswith("https://"):
+                        self.assertIn(link, notes)
+                        continue
+                    self.assertIn(f"]({base}/docs/{link})", notes)
+                    filename, _, anchor = link.partition("#")
+                    document = (ROOT / "docs" / filename).read_text()
+                    if anchor:
+                        headings = re.findall(r"^#+ (.+)$", document, re.MULTILINE)
+                        self.assertIn(anchor, [title.lower().replace(" ", "-") for title in headings])
+
     def test_release_tags_are_validated_as_data(self):
         metadata = next(step for step in steps(ROOT / ".github/workflows/release.yml")
                         if step.startswith("Resolve release metadata\n"))

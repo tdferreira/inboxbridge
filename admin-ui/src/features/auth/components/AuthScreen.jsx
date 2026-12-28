@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import TlsWarning from '@/shared/components/TlsWarning'
 import Banner from '@/shared/components/Banner'
 import LanguageMenuButton from '@/shared/components/LanguageMenuButton'
 import LoadingButton from '@/shared/components/LoadingButton'
@@ -89,6 +90,7 @@ function AuthScreen({
         {renderLanguageSelector('login')}
         {showBrandEyebrow ? <div className="eyebrow">{t('auth.brand')}</div> : null}
         <h1>{t('auth.title')}</h1>
+        <TlsWarning t={t} />
         <form className="stack-form" onSubmit={onLogin}>
           <label>
             <span>{t('auth.username')}</span>

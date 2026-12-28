@@ -53,3 +53,18 @@ test('formatRelative handles near-now timestamps', () => {
 test('escapeHtml protects rendered source labels', () => {
   assert.equal(escapeHtml('<alpha & beta>'), '&lt;alpha &amp; beta&gt;')
 })
+
+test('classical TLS warning does not change mailbox health or disable polling', async () => {
+  const { SUPPORTED_LANGUAGES, translate } = await import('../../shared/src/i18n.js')
+  for (const language of SUPPORTED_LANGUAGES) {
+    const t = (key, params) => translate(language, key, params)
+    const warning = t('popup.classicalTls')
+    assert.notEqual(warning, 'popup.classicalTls')
+    const view = (classicalTls) => deriveStatusView('https://mail.example.com', {
+      classicalTls, poll: { canRun: true }
+    }, { translate: t })
+    assert.equal(view(true).connectionCopy, view(false).connectionCopy + ' ' + warning)
+    assert.equal(view(true).healthy, true)
+    assert.equal(view(true).runPollDisabled, false)
+  }
+})

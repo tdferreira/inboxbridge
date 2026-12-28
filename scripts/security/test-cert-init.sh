@@ -7,6 +7,7 @@ docker run --rm -i --tmpfs /certs -v "$root/docker/cert-init.sh:/cert-init.sh:ro
 set -eu
 sh /cert-init.sh
 test "$(stat -c '%a' /certs/ca.key)" = 600
+test ! -e /certs/postgres/.require-existing-database
 for name in backend frontend postgres; do
   test "$(find "/certs/$name" -type f | wc -l | tr -d ' ')" = 3
   test ! -e "/certs/$name/ca.key"
@@ -18,6 +19,7 @@ test "$(stat -c '%g' /certs/frontend/frontend.key)" = 101
 openssl x509 -in /certs/frontend/frontend.crt -noout -checkhost security-test.example
 before="$(sha256sum /certs/ca.crt /certs/backend/backend.crt /certs/backend/backend.key)"
 sh /cert-init.sh
+test -f /certs/postgres/.require-existing-database
 test "$before" = "$(sha256sum /certs/ca.crt /certs/backend/backend.crt /certs/backend/backend.key)"
 echo 'Certificate isolation, permissions, hostname and repeat bootstrap checks passed.'
 SH

@@ -1,4 +1,5 @@
 const dictionary = {
+  "security.classicalTls": "This connection is encrypted, but its key exchange lacks post-quantum protection. Recorded traffic could be decrypted in the future. Update your browser or check the TLS proxy.",
   "pollingStats.catchUpRuns": "Connection catch-up runs",
   "idleSettings.safetyIntervalHelp": "Poll only without a successful renewal or sync within this duration. Maximum 24 hours; must exceed renewal plus response deadline. Separate from ordinary polling.",
   "idleSettings.safetyInterval": "Safety polling deadline",

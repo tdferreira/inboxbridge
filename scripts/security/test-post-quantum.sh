@@ -45,5 +45,32 @@ printf '%s\n' "$report" | grep -q 'Protocol version: TLSv1.2'
 echo 'Checking PostgreSQL TLS'
 handshake postgres 5432 -starttls postgres
 printf '%s\n' "$report" | grep -q 'Protocol version: TLSv1.3'
-# PostgreSQL 16 selects a single EC curve. Accept a future hybrid upgrade too.
-printf '%s\n' "$report" | grep -Eq 'prime256v1|secp256r1|X25519MLKEM768'
+if [ "$PG_MAJOR" = 18 ]; then
+  printf '%s\n' "$report" | grep -q 'Negotiated TLS1.3 group: X25519MLKEM768'
+  handshake postgres 5432 -starttls postgres -tls1_3 -groups X25519:X25519MLKEM768
+  printf '%s\n' "$report" | grep -q 'Negotiated TLS1.3 group: X25519MLKEM768'
+  handshake postgres 5432 -starttls postgres -tls1_3 -groups X25519
+  printf '%s\n' "$report" | grep -Eq '(Peer Temp Key|Negotiated TLS1.3 group): X25519(,|$)'
+else
+  printf '%s\n' "$report" | grep -Eq 'prime256v1|secp256r1'
+fi
+
+# Check the actual API response, including a forged request header. Use a fresh
+# connection per offer and keep CA verification on even for the classical cases.
+check_exchange() {
+  expected=$1
+  shift
+  response=$(printf 'GET /api/health/summary HTTP/1.1\r\nHost: inboxbridge-admin\r\nX-InboxBridge-Key-Exchange: bogus\r\nConnection: close\r\n\r\n' |
+    timeout 15 openssl s_client -connect inboxbridge-admin:8443 -servername inboxbridge-admin \
+      -verify_hostname inboxbridge-admin -verify_return_error -CAfile /etc/inboxbridge/certs/ca.crt \
+      -quiet "$@")
+  actual=$(printf '%s\n' "$response" | tr -d '\r' | awk 'tolower($1) == "x-inboxbridge-key-exchange:" {print $2}')
+  if [ "$actual" != "$expected" ]; then
+    echo "Expected $expected key exchange header, got '$actual'" >&2
+    exit 1
+  fi
+}
+check_exchange hybrid -tls1_3 -groups X25519MLKEM768
+check_exchange hybrid -tls1_3 -groups X25519:X25519MLKEM768
+check_exchange classical -tls1_3 -groups X25519
+check_exchange classical -tls1_2 -groups prime256v1 -cipher ECDHE-RSA-AES128-GCM-SHA256

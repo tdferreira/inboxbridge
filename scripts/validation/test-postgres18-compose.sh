@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Exercise the candidate default on disposable data only. No operator Compose
+# files, environment files, ports, container names or volumes are reused.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+: "${BACKEND_IMAGE:?Set the local test backend image}"
+: "${FRONTEND_IMAGE:?Set the local test frontend image}"
+: "${LEGACY_DUMP:?Provide the synthetic V45 dump from PostgresUpgradeTest}"
+[[ -s $LEGACY_DUMP ]] || exit 1
+umask 077
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/inboxbridge-transition.XXXXXXXX")
+cp "$LEGACY_DUMP" "$scratch/fixture.dump"
+cp -R "$root/docker" "$scratch/docker"
+cd "$scratch"
+unset COMPOSE_FILE COMPOSE_ENV_FILES INBOXBRIDGE_REQUIRE_EXISTING_DATABASE INBOXBRIDGE_POSTGRES18_VOLUME
+export COMPOSE_PROJECT_NAME="bridge-rehearsal-$(openssl rand -hex 12)"
+project=$COMPOSE_PROJECT_NAME
+cleanup_project() {
+  [[ $PWD == "$scratch" || $PWD == "$scratch/fresh" ]] || return 1
+  if [[ -f docker-compose.yml && ( $COMPOSE_PROJECT_NAME == "$project" || $COMPOSE_PROJECT_NAME == "$project-fresh" ) ]]; then
+    docker compose down --volumes --remove-orphans >/dev/null 2>&1 || true
+    if [[ -d certs ]]; then
+      docker run --rm --network none --mount "type=bind,source=$PWD/certs,target=/certs" \
+        alpine:3.25.1 sh -c 'rm -rf /certs/*' || true
+    fi
+  fi
+}
+cleanup() {
+  cleanup_project
+  cd "$root"
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+write_settings() {
+cat > .env <<ENV
+PUBLIC_HOSTNAME=localhost
+PUBLIC_BIND_ADDRESS=127.0.0.1
+POLL_ENABLED=false
+SECURITY_TOKEN_ENCRYPTION_KEY=$(openssl rand -base64 32)
+ENV
+}
+write_settings
+# The older release has the historical mount and no database identity file.
+cat > docker-compose.yml <<'YAML'
+services:
+  postgres:
+    image: postgres:16.16
+    environment:
+      POSTGRES_USER: inboxbridge
+      POSTGRES_PASSWORD: inboxbridge
+      POSTGRES_DB: inboxbridge
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, inboxbridge]
+      interval: 2s
+      retries: 30
+volumes:
+  postgres_data:
+YAML
+sql() {
+  docker compose exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U inboxbridge -d inboxbridge "$@"
+}
+source_digest() {
+  docker volume inspect "${project}_postgres_data" >/dev/null
+  docker run --rm --network none --mount "type=volume,source=${project}_postgres_data,target=/original,readonly,volume-nocopy" \
+    postgres:16.16 bash -euo pipefail -c 'cd /original; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum'
+}
+docker compose up -d --wait postgres
+docker compose exec -T postgres pg_restore --single-transaction --exit-on-error --no-owner \
+  -U inboxbridge -d inboxbridge < fixture.dump
+[[ $(sql -c 'SELECT max(version::int) FROM flyway_schema_history') == 45 ]] || exit 1
+sql <<'SQL'
+CREATE TABLE transition_probe (id bigserial PRIMARY KEY, payload bytea);
+INSERT INTO transition_probe (payload) VALUES (decode('000102ff','hex'));
+SQL
+old_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
+docker compose stop postgres
+before=$(source_digest)
+
+# Assemble the proposed release file in this directory before invoking plain
+# Compose. Use the actual packaged images and keep the test network private.
+prepare_candidate() {
+cp "$root/docker-compose.yml" base.yml
+docker compose -f base.yml -f "$root/scripts/validation/compose.postgres18-candidate.yaml" \
+  config --format json > candidate.json
+python3 - <<'PY'
+import json, os
+from pathlib import Path
+config = json.loads(Path('candidate.json').read_text())
+for service in config['services'].values():
+    service.pop('container_name', None)
+for name, image in [('inboxbridge', 'BACKEND_IMAGE'), ('inboxbridge-admin', 'FRONTEND_IMAGE')]:
+    app = config['services'][name]
+    app.pop('build')
+    app.pop('ports', None)
+    app['image'] = os.environ[image]
+    app['pull_policy'] = 'never'
+# Only synthetic sessions are traced. Check the server's selected key share
+# before making any other connections to this backend.
+config['services']['inboxbridge']['environment']['JAVA_TOOL_OPTIONS'] = '-Djavax.net.debug=ssl:handshake'
+Path('docker-compose.yml').write_text(json.dumps(config))
+PY
+}
+prepare_candidate
+docker compose down && docker compose up -d
+verify() {
+  local expected=$1
+  for attempt in {1..90}; do
+    if [[ $(sql -c "SELECT max(version::int) FROM flyway_schema_history WHERE success") -ge 75 ]] &&
+       [[ $(sql -c "SELECT count(*) FROM pg_stat_ssl WHERE ssl AND version='TLSv1.3'") -gt 0 ]]; then
+      break
+    fi
+    sleep 2
+  done
+  [[ $(sql -c 'SHOW server_version_num') == 18???? ]] || exit 1
+  [[ $(sql -c "SELECT max(version::int) FROM flyway_schema_history WHERE success") -ge 75 ]] || exit 1
+  [[ $(sql -c "SELECT count(*) FROM pg_stat_ssl WHERE ssl AND version='TLSv1.3'") -gt 0 ]] || exit 1
+  [[ $(sql -c "SELECT count(*) FROM app_user WHERE username='admin' AND user_handle='legacy-handle' AND password_hash='synthetic-hash'") == 1 ]] || exit 1
+  [[ $(sql -c "SELECT count(*) FROM imported_message WHERE source_message_key='uid-1' AND destination_identity_key='destination' AND gmail_message_id='message'") == 1 ]] || exit 1
+  [[ $(sql -c "SELECT string_agg(encode(payload,'hex'), ',' ORDER BY id) FROM transition_probe") == "$expected" ]] || exit 1
+  [[ $(source_digest) == "$before" ]] || exit 1
+  docker compose logs --no-color --no-log-prefix inboxbridge | python3 "$root/scripts/validation/check-jdbc-handshake.py"
+  docker compose exec -T postgres sh -s < "$root/scripts/security/test-post-quantum.sh"
+  docker compose exec -T postgres bash -euo pipefail -c '
+    printf "GET /api/health/summary HTTP/1.1\r\nHost: inboxbridge-admin\r\nConnection: close\r\n\r\n" |
+      timeout 15 openssl s_client -connect inboxbridge-admin:8443 -servername inboxbridge-admin \
+        -CAfile /etc/inboxbridge/certs/ca.crt -verify_return_error -verify_hostname inboxbridge-admin -quiet |
+      grep "^HTTP/1.1 200 " >/dev/null'
+}
+verify 000102ff
+new_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
+[[ -n $new_id && $new_id != "$old_id" ]] || exit 1
+[[ $(sql -c "INSERT INTO transition_probe(payload) VALUES (decode('abcd','hex')) RETURNING id") == 2 ]] || exit 1
+docker compose down && docker compose up -d
+verify 000102ff,abcd
+[[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') == "$new_id" ]] || exit 1
+docker compose down
+
+# Simulate a missing target by selecting a different, empty volume. Never
+# delete the migrated cluster to induce a failure.
+python3 - <<'PY'
+from pathlib import Path
+import json
+config = json.loads(Path('docker-compose.yml').read_text())
+config['volumes']['postgres18_data']['name'] += '_missing'
+Path('missing.json').write_text(json.dumps(config))
+PY
+if docker compose -f missing.json up -d; then
+  echo 'Missing 18 target was silently replaced' >&2
+  exit 1
+fi
+docker compose -f missing.json logs postgres-export | grep -q 'missing target'
+docker compose -f missing.json down
+docker volume rm "${project}_postgres18_data_missing" >/dev/null
+[[ $(source_digest) == "$before" ]] || exit 1
+echo 'PostgreSQL 16 to 18 plain Compose upgrade, JDBC hybrid TLS, restart, original volume and missing target checks passed.'
+
+# Exercise initialization separately. Reuse the same images, never the source
+# project, keys, certificates, volumes or database identity.
+(
+  mkdir fresh
+  cd fresh
+  export COMPOSE_PROJECT_NAME="$project-fresh"
+  trap cleanup_project EXIT
+  cp -R "$root/docker" docker
+  write_settings
+  echo 'INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=auto' >> .env
+  prepare_candidate
+  docker compose up -d
+  for attempt in {1..90}; do
+    if [[ $(sql -c 'SELECT count(*) FROM app_user' 2>/dev/null) == 1 ]]; then break; fi
+    sleep 2
+  done
+  [[ $(sql -c 'SHOW server_version_num') == 18???? ]] || exit 1
+  initial=$(sql -c "SELECT user_handle FROM app_user WHERE username='admin'")
+  [[ -n $initial ]] || exit 1
+  docker compose down && docker compose up -d
+  [[ $(sql -c "SELECT user_handle FROM app_user WHERE username='admin'") == "$initial" ]] || exit 1
+  echo 'Fresh 18 installation and restart retained the original account.'
+)

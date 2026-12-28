@@ -33,13 +33,16 @@ services:
     command: [sh, /opt/inboxbridge/docker/cert-init.sh]
   postgres:
     image: postgres:16.16
+    stop_grace_period: 2m
     environment:
       PGDATA: /var/lib/postgresql/data/pgdata
+      INBOXBRIDGE_REQUIRE_EXISTING_DATABASE: auto
       POSTGRES_DB: inboxbridge
       POSTGRES_USER: inboxbridge
       POSTGRES_PASSWORD: local-development-only
     volumes:
       - database:/var/lib/postgresql/data
+      - database-state:/var/lib/inboxbridge-state
       - type: volume
         source: certificates
         target: /etc/inboxbridge/certs
@@ -52,7 +55,7 @@ services:
       cert-init:
         condition: service_completed_successfully
     healthcheck:
-      test: [CMD-SHELL, pg_isready -U inboxbridge -d inboxbridge]
+      test: [CMD, bash, /opt/inboxbridge/docker/postgres-healthcheck.sh]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -100,3 +103,4 @@ volumes:
   node-modules:
   certificates:
   database:
+  database-state:

@@ -127,7 +127,8 @@ If you prefer a config-file-only deployment, see
 
 ### 1. Prepare the environment
 
-Copy the example configuration file:
+For a new installation only, copy the example configuration file.
+If upgrading, [keep your existing settings and data](#keeping-data-through-upgrades).
 
 ```bash
 cp .env.example .env
@@ -152,6 +153,7 @@ For a normal first run, these minimum values are already present in
 `.env.example`:
 
 ```dotenv
+INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=auto
 JDBC_URL=jdbc:postgresql://postgres:5432/inboxbridge?sslmode=verify-full&sslrootcert=/etc/inboxbridge/certs/ca.crt
 JDBC_USERNAME=inboxbridge
 JDBC_PASSWORD=inboxbridge
@@ -189,9 +191,11 @@ previous network access when upgrading.
 
 The bundled HTTPS frontend and Java mail clients prefer hybrid post-quantum
 key exchange (X25519MLKEM768) with compatible TLS 1.3 peers. Older peers can
-still use secure classical TLS. A separate HTTPS proxy controls its own TLS
-settings. See [encrypted configuration backups](docs/SETUP.md#configuration-backups)
-for offline recovery using ML-KEM-768.
+still use secure classical TLS. The web app and browser extension warn when
+the HTTPS endpoint reports classical key exchange. See [TLS and external
+proxies](docs/SETUP.md#tls-connection-warnings) for the limits of this check.
+[Encrypted configuration backups](docs/SETUP.md#configuration-backups)
+default to ML-KEM-768 for offline recovery.
 
 ### 3. Sign in
 
@@ -390,6 +394,19 @@ visibility when imports fail.
 - Passkeys work best on one stable hostname rather than a mix of unrelated hostnames or raw IP addresses.
 
 If a Gmail account is unlinked locally but Google-side revocation fails, the remaining Google grant can be removed manually from `myaccount.google.com` under `Security -> Manage third-party access -> InboxBridge`.
+
+## Keeping data through upgrades
+
+Follow the [upgrade guide](docs/UPGRADE.md) in
+the original Compose project. Back up the database together with its encryption
+keys before updating. Keep the existing volume, `.env` and `certs/`. With the
+new release files in place, use `docker compose down && docker compose up -d`.
+Never add `-v` to an upgrade. If the database check fails, stop and locate the
+original storage before continuing. An application update leaves
+PostgreSQL on its current major. The [optional 16-to-18 migration](docs/SETUP.md#postgresql-16-to-18)
+uses a separate, verified copy and retains the original for rollback.
+See [why PostgreSQL 18](docs/UPGRADE.md#why-postgresql-18) for its support
+window and database TLS options.
 
 ## Local TLS Notes
 

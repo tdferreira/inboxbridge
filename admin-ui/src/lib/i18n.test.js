@@ -3,6 +3,7 @@ import { languageOptions, translationCatalog } from '@/lib/i18n'
 describe('i18n catalog', () => {
   it('defines the critical UI labels for every supported locale', () => {
     const criticalKeys = [
+      'security.classicalTls',
       'auth.title',
       'auth.signIn',
       'auth.openRegister',

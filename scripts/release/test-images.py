@@ -6,6 +6,7 @@ import tempfile
 import sys
 import json
 import os
+import re
 import shutil
 import subprocess
 import uuid
@@ -91,6 +92,8 @@ class ContainerReleaseTests(unittest.TestCase):
             services=json.loads(result)['services']
             self.assertEqual(services['inboxbridge']['image'],'example/backend:v1.2.3')
             self.assertEqual(services['inboxbridge-admin']['image'],'example/frontend:v1.2.3')
+            for name in ('inboxbridge', 'inboxbridge-admin'):
+                self.assertEqual(services[name]['pull_policy'], 'missing')
             self.assertFalse(services['inboxbridge'].get('ports'))
             self.assertFalse(services['postgres'].get('ports'))
             self.assertEqual(services['inboxbridge-admin']['ports'][0]['host_ip'],'127.0.0.1')
@@ -112,6 +115,27 @@ class ContainerReleaseTests(unittest.TestCase):
             self.assertEqual(files,'')
         finally:
             subprocess.run(['docker','volume','rm',volume],check=True,capture_output=True)
+
+    def test_ingress_reports_only_known_negotiated_key_exchanges(self):
+        tls = (ROOT / 'admin-ui/nginx.conf').read_text()
+        proxy = (ROOT / 'docker/release/ingress/default.conf.template').read_text()
+        for config in (tls, proxy):
+            self.assertIn('proxy_hide_header X-InboxBridge-Key-Exchange;', config)
+        self.assertNotIn('add_header X-InboxBridge-Key-Exchange', proxy)
+        self.assertIn('add_header X-InboxBridge-Key-Exchange $inboxbridge_exchange always;', tls)
+        self.assertIn('map "$ssl_protocol:$ssl_curve" $inboxbridge_exchange {', tls)
+        self.assertIn('ssl_ecdh_curve auto;', tls)
+        self.assertIn('ssl_prefer_server_ciphers on;', tls)
+        self.assertIn('ssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20;', tls)
+        # Exercise the map patterns offline. Live handshakes run in the smoke tests.
+        rules = re.findall(r'(?m)^  ~(\*?)(\S+) (hybrid|classical);', tls)
+        for value, expected in (
+                ('TLSv1.3:X25519MLKEM768', ['hybrid']), ('TLSv1.3:0x11ec', ['hybrid']),
+                ('TLSv1.3:X25519', ['classical']), ('TLSv1.3:prime256v1', ['classical']),
+                ('TLSv1.2:', ['classical']), ('TLSv1.3:', []), ('TLSv1.3:unknown', [])):
+            actual = [label for insensitive, pattern, label in rules
+                      if re.match(pattern, value, re.I if insensitive else 0)]
+            self.assertEqual(expected, actual, value)
 
     def test_same_images_preserve_command_override_and_explicit_tls_choice(self):
         backend=(ROOT/'docker/release/Dockerfile.backend').read_text()
@@ -149,11 +173,25 @@ class ContainerReleaseTests(unittest.TestCase):
         self.assertIn('--provenance=true --sbom=true',publish)
         smoke=(ROOT/'scripts/release/smoke-images.sh').read_text()
         self.assertIn('compose cp cert-init:/certs/ca.crt',smoke)
+        self.assertIn('compose down && compose up -d',smoke)
+        self.assertIn('test "$(cluster_id)" = "$original_id"',smoke)
+        self.assertIn('check_data 16',smoke)
+        self.assertIn('check_data 18',smoke)
         self.assertNotIn('--insecure',smoke)
         self.assertIn('https://localhost:',smoke)
         self.assertIn('--network none --read-only --cap-drop ALL',smoke)
         self.assertIn('source=$task_tmp/certs,target=/certs',smoke)
-        self.assertIn('sh scripts/release/smoke-images.sh',(ROOT/'.github/workflows/build.yml').read_text())
+        self.assertIn('SELECT max(version::int) FROM flyway_schema_history',smoke)
+        self.assertIn("user_handle='legacy-handle'",smoke)
+        for name in ('build','release'):
+            workflow=(ROOT/f'.github/workflows/{name}.yml').read_text()
+            prepare=workflow.index('-Dinboxbridge.test.legacyDump="$RUNNER_TEMP/released.dump"')
+            exercise=workflow.index('LEGACY_DUMP="$RUNNER_TEMP/released.dump" sh scripts/release/smoke-images.sh')
+            self.assertLess(prepare,exercise)
+            candidate=workflow.index('LEGACY_DUMP="$RUNNER_TEMP/released.dump" bash scripts/validation/test-postgres18-compose.sh')
+            self.assertLess(prepare,candidate)
+            if name == 'release':
+                self.assertLess(candidate,workflow.index('- name: Publish versioned multiarchitecture images'))
 
 
 if __name__=='__main__': unittest.main()

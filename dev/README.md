@@ -60,9 +60,9 @@ This setup builds modified sources. The sibling inboxbridge-containers repositor
 continues to package official releases; its release manifest and published image
 tags are not modified by local development.
 
-PostgreSQL uses `PGDATA=/var/lib/postgresql/data/pgdata`: the upstream TLS
-entrypoint copies certificates into the parent directory before initialization,
-so using that same parent as PGDATA would make a fresh initdb fail.
+Development retains `PGDATA=/var/lib/postgresql/data/pgdata`. The shared
+entrypoint recognizes existing root and nested clusters. TLS keys are staged
+outside the database volume. A reused CA signals an existing installation.
 
 The development stack follows upstream certificate isolation: cert-init alone
 mounts the complete CA volume; backend/frontend/PostgreSQL mount their own leaf
@@ -81,3 +81,35 @@ After `./scripts/dev up`, run `./scripts/dev security-post-quantum` to check
 CA and hostname verification, hybrid TLS and classical compatibility inside
 the development network. Run `./scripts/dev frontend node --test ../scripts/backup/decrypt-config-backup.test.mjs`
 for offline recovery tests. These checks use synthetic data.
+
+### PostgreSQL 18 and 19 rehearsals
+
+Run `./scripts/dev test-postgres18` or `./scripts/dev test-postgres19` separately
+from normal Maven builds. These use disposable 18.7 or 19.0 containers for the four PostgreSQL-backed
+Quarkus suites. The standalone tests upgrade fixtures from each distinct
+schema through v0.8.5 on 16.16, check stored credentials, users and import
+records, and repeat migration to check idempotence. Another test migrates a synthetic PostgreSQL 16.16 database
+with Flyway and restores a logical dump using the selected target tools into a fresh cluster.
+Only this profile adds Flyway's BOM-managed PostgreSQL module to the standalone
+test classpath. Neither database uses the development volume. CI passes a
+synthetic v0.1.0 dump to the release smoke test before the current application
+starts. It checks the original account and import after application startup
+and recreation. The test also exercises the bundled 16-to-18 transfer with synthetic
+data, plain Compose down/up, cluster identities, the external volume, actual TLS and a switch back to 16. Use
+`python3 scripts/validation/test-postgres-storage.py` for offline guards.
+See [upgrade criteria](../docs/DEPENDENCIES.md#postgresql-19-decision).
+
+### PostgreSQL 18 Compose candidate
+
+Run `./scripts/dev test-postgres18-compose` with Docker available. It builds
+the application images and uses two disposable Compose projects for a direct
+upgrade from a populated V45 database and a fresh 18 installation. CI uses
+the packaged release images. The test runs plain `docker compose down &&
+docker compose up -d`, verifies the original volume contents, checks the
+selected JDBC key exchange and confirms new writes survive another restart.
+It also simulates a missing 18 volume. The test uses synthetic credentials
+and temporarily enables Java TLS diagnostics. Never enable those diagnostics
+on a real deployment to run this check.
+
+The candidate Compose file under `scripts/validation/` is for testing only.
+Keep the shipped default on 16 until the live upgrade and rollback tests pass.

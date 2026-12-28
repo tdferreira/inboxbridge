@@ -1,4 +1,5 @@
 const dictionary = {
+  "security.classicalTls": "La conexión está cifrada, pero el intercambio de claves carece de protección poscuántica. El tráfico grabado podría descifrarse en el futuro. Actualice el navegador o revise el proxy TLS.",
   "pollingStats.idleRunsHelp": "Las ejecuciones IDLE cuentan notificaciones del buzón. Las renovaciones correctas no son importaciones. Las sincronizaciones tras conexión se cuentan aparte. Las versiones anteriores las incluían en IDLE.",
   "pollingStats.catchUpRuns": "Sincronizaciones tras conexión",
   "idleSettings.safetyIntervalHelp": "Consultar solo sin renovación ni sincronización correcta durante este plazo. Máximo 24 horas; debe superar renovación más plazo de respuesta. Independiente del sondeo normal.",

@@ -22,6 +22,7 @@ server {
     client_max_body_size 256k;
     limit_req zone=auth_requests burst=20 nodelay;
     limit_req_status 429;
+    proxy_hide_header X-InboxBridge-Key-Exchange;
     proxy_pass http://inboxbridge_backend/api/;
     proxy_http_version 1.1;
     # The trusted terminator serves HTTPS. Never trust client forwarding headers.

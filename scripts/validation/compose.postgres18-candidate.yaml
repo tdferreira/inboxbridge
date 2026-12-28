@@ -1,0 +1,63 @@
+# Test-only candidate for the standard deployment. The released default stays
+# on 16 until the full upgrade, restart, rollback and TLS rehearsal passes.
+services:
+  postgres-export:
+    image: postgres:16.16
+    network_mode: none
+    depends_on:
+      cert-init:
+        condition: service_completed_successfully
+    environment:
+      INBOXBRIDGE_REQUIRE_EXISTING_DATABASE: ${INBOXBRIDGE_REQUIRE_EXISTING_DATABASE:-1}
+    volumes:
+      - type: volume
+        source: postgres_data
+        target: /original
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: postgres18_data
+        target: /upgrade
+        volume:
+          nocopy: true
+      - ./certs/database-state:/var/lib/inboxbridge-state
+      - ./certs/postgres:/etc/inboxbridge/certs:ro
+      - ./docker:/opt/bridge:ro
+    entrypoint: [bash, /opt/bridge/postgres-upgrade.sh, prepare]
+
+  postgres-restore:
+    image: postgres:18.7
+    network_mode: none
+    depends_on:
+      postgres-export:
+        condition: service_completed_successfully
+    volumes:
+      - type: volume
+        source: postgres18_data
+        target: /var/lib/postgresql
+        volume:
+          nocopy: true
+      - ./docker:/opt/bridge:ro
+    entrypoint: [bash, /opt/bridge/postgres-upgrade.sh, finish]
+
+  postgres:
+    image: postgres:18.7
+    depends_on:
+      postgres-restore:
+        condition: service_completed_successfully
+    environment:
+      PGDATA: /var/lib/postgresql/18/docker
+      INBOXBRIDGE_POSTGRES18_CANDIDATE: "1"
+    volumes: !override
+      - type: volume
+        source: postgres18_data
+        target: /var/lib/postgresql
+        volume:
+          nocopy: true
+      - ./certs/postgres:/etc/inboxbridge/certs:ro
+      - ./certs/database-state:/var/lib/inboxbridge-state
+      - ./docker:/opt/inboxbridge/docker:ro
+
+volumes:
+  postgres18_data:

@@ -300,6 +300,36 @@ cross-browser modules plus concrete `chromium/` and `firefox/` targets.
 
 The remote page is also the only installable PWA surface in InboxBridge. The main `My InboxBridge` workspace remains a normal authenticated web app, while `/remote` can expose a browser install prompt when the origin is trusted and the browser considers it installable.
 
+## Database upgrades
+
+The default Compose service retains the historical `postgres_data` volume
+and PostgreSQL 16 mount. The database entrypoint inspects both known layouts
+before handing control to the official image. TLS files live under `/run`.
+Older configurations require existing storage by default. The new-install
+template allows initialization on empty storage without a CA or cluster
+binding. The database health check verifies the user and Flyway records on
+upgrades and records the system identifier outside PGDATA in
+`certs/database-state/`. Future starts compare it before launching Postgres.
+Compose enforces Hibernate validation and disables Flyway cleaning.
+
+The [optional PostgreSQL 18 transfer](SETUP.md#postgresql-16-to-18) reads a
+stopped volume through a read-only mount. An isolated 16 worker starts a
+throwaway copy and exports the stock database. A separate 18 worker restores
+it on a new external volume and checks a canonical data manifest. The
+verification file contains the new cluster identifier and is written only
+after clean shutdown. The source identifier must match the deployment's
+16 binding. The 18 binding then prevents accidental fallback to stale 16
+storage. These identifiers cannot detect a stale physical copy.
+No runtime component invokes the migration or discards the previous volume.
+
+The [Compose rehearsal](../dev/README.md#postgresql-18-compose-candidate)
+tests a proposed default separately. Two isolated services export from a
+copy of the read-only 16 volume and verify a restore on `postgres18_data`
+before the 18 server starts. Later runs check the original control file and
+both cluster identities. A missing active destination, interrupted transfer
+or changed original blocks startup. The rehearsal never promotes this
+configuration to the shipped Compose file.
+
 ## Transport security
 
 Nginx uses OpenSSL's automatic groups with server preference. Temurin's JSSE
@@ -309,6 +339,14 @@ and support secure classical negotiation with older peers. The peer determines
 what can actually be negotiated. An external TLS terminator controls the
 public handshake in proxy mode. The local RSA certificate chain authenticates
 the endpoints independently of the ephemeral key exchange.
+
+The HTTPS ingress classifies the negotiated `$ssl_curve` and `$ssl_protocol`
+on each response. TLS 1.2 fallback is limited to ECDHE with AES-GCM or
+ChaCha20-Poly1305. Both ingress modes suppress an upstream
+`X-InboxBridge-Key-Exchange` header. Only the TLS endpoint can supply it.
+Web clients observe direct same-origin API responses, including authentication
+errors. Extension popups use the status request. Missing or unknown values
+do not assert protection. See [operator guidance](SETUP.md#tls-connection-warnings).
 
 InboxBridge now treats encrypted transport as a hard runtime invariant across
 its browser, API, database, and mailbox edges:

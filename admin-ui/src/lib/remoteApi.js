@@ -1,3 +1,4 @@
+import { observeApiTls } from '@/lib/tlsStatus'
 import { apiErrorText } from '@/lib/api'
 
 export class RemoteUnauthorizedError extends Error {
@@ -34,6 +35,7 @@ async function request(url, options = {}) {
     ...options,
     headers
   })
+  observeApiTls(response)
   if (response.status === 401) {
     throw new RemoteUnauthorizedError(await apiErrorText(response, 'Remote session expired'))
   }

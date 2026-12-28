@@ -4,7 +4,13 @@ import { subscribeToJsonSse } from './fetch-sse.js'
 const DEFAULT_TIMEOUT_MS = 10_000
 
 export async function fetchStatus(serverUrl, token) {
-  return fetchJson(`${serverUrl}/api/extension/status`, { token })
+  return fetchJson(`${serverUrl}/api/extension/status`, {
+    token,
+    mapResponse: (payload, response) => ({
+      ...payload,
+      classicalTls: !response.redirected && response.headers.get('X-InboxBridge-Key-Exchange') === 'classical'
+    })
+  })
 }
 
 export function subscribeExtensionEvents(serverUrl, token, { onDisconnect, onEvent, subscribeToJsonSseImpl = subscribeToJsonSse } = {}) {
@@ -85,7 +91,7 @@ async function fetchJson(url, options = {}) {
       throw new Error(payload?.message || payload?.error || payload?.detail || `InboxBridge returned ${response.status}.`)
     }
 
-    return payload
+    return options.mapResponse ? options.mapResponse(payload, response) : payload
   } catch (error) {
     if (error.name === 'AbortError') {
       throw new Error('InboxBridge did not respond in time.')

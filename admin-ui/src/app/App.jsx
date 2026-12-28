@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom'
 import AuthScreen from '@/features/auth/components/AuthScreen'
+import TlsWarning from '@/shared/components/TlsWarning'
 import Banner from '@/shared/components/Banner'
 import ConfirmationDialog from '@/shared/components/ConfirmationDialog'
 import DeviceLocationPrompt from '@/shared/components/DeviceLocationPrompt'
@@ -1877,6 +1878,7 @@ function AppContent({ timings = DEFAULT_APP_TIMINGS }) {
     return (
       <div className="page-shell">
         <main className="auth-screen-card">
+          <TlsWarning t={t} />
           <h1>{t('extensionAuth.signInTitle')}</h1>
           <div className="muted-box auth-screen-note">{bridgeMessage}</div>
           {extensionAuthBridge.status === 'idle' ? (
@@ -1910,6 +1912,7 @@ function AppContent({ timings = DEFAULT_APP_TIMINGS }) {
   return (
     <div className="page-shell">
       <main className="dashboard">
+        <TlsWarning t={t} />
         <HeroPanel
           hasUnsavedLayoutChanges={hasUnsavedLayoutEdits}
           layoutEditing={uiPreferences.layoutEditEnabled}

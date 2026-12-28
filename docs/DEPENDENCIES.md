@@ -30,6 +30,81 @@ Dependabot provides update visibility, but cannot express this dynamic policy.
 Its proposals still need lifecycle/security review and checks for image strings
 embedded in test code.
 
+## Compatibility follow-up, 2026-12-28
+
+The earlier audit below covers the dependency refresh. This follow-up checked
+the eleven open Dependabot proposals, project manifests, the lockfile,
+the existing Maven resolution report and upstream releases. No additional
+stable update was identified for the 11 direct frontend packages, npm,
+web-ext, the nine pinned Actions, the independently versioned Maven libraries
+and plugins, or the selected Java, Maven, Node, Nginx, Alpine and test image
+lines. Gitleaks 8.30.1 and Semgrep 1.190.0 remain the scanner pins.
+The available report lists 326 resolved Maven coordinates and the lockfile
+has 171 package entries. Docker access was unavailable for a fresh full
+transitive version comparison, advisory scan, image inspection or runtime
+tests. The earlier results do not validate the new code.
+
+| Component | Current | Newer upstream release | Decision |
+| --- | --- | --- | --- |
+| PostgreSQL | 16.16 | [19.0](https://www.postgresql.org/support/versioning/) | Isolated evaluation only |
+| Quarkus | 3.40.2.1 LTS | [4.0.2.1](https://quarkus.io/blog/quarkus-4-0-2-1-released/) | Retain patched LTS platform |
+| pgJDBC | 42.7.14 | [42.7.15](https://github.com/pgjdbc/pgjdbc/releases/tag/REL42.7.15) | Prioritize a patched platform, independently of the server major |
+| Flyway | 12.0.0 | [13.15.0](https://github.com/flyway/flyway/releases/tag/flyway-13.15.0) | Keep engine and database module aligned with Quarkus |
+| Hibernate ORM | 7.4.17.Final | [7.4.18.Final](https://hibernate.org/orm/releases/7.4/) | Track through Quarkus |
+| OpenTelemetry API | 1.62.0 | [1.67.0](https://github.com/advisories/GHSA-ccrj-gw8r-854m) | Fix for the outstanding advisory below |
+| Mockito | 5.21.0 | [5.25.0](https://github.com/mockito/mockito/releases/tag/v5.25.0) | Test-only, managed by Quarkus |
+
+The previous OSV result is incomplete. pgJDBC 42.7.15 fixes multiple issues,
+including [TLS option handling](https://github.com/pgjdbc/pgjdbc/security/advisories/GHSA-3mrw-838h-x9j9),
+[catalog lookup](https://github.com/pgjdbc/pgjdbc/security/advisories/GHSA-j75g-99q3-vr5c)
+and [request recovery](https://github.com/pgjdbc/pgjdbc/security/advisories/GHSA-cww3-qmc2-mjmr).
+The shipped JDBC URL explicitly sets `sslmode=verify-full`. No default simple
+query mode, application use of `setBinaryStream` or service-file override was
+found. Review operator overrides and untrusted roles with schema creation
+rights. This review does not clear all driver findings. Verify the actual
+packaged driver after the next BOM update.
+
+### PostgreSQL 18 qualification
+
+[18.7](https://www.postgresql.org/support/security/18/) is the candidate for
+the [opt-in migration](SETUP.md#postgresql-16-to-18). The official Debian
+images for 16.16 and 18.7 supply the offline workers. The bundled 18 overlay
+uses the versioned data path and requests hybrid TLS with classical fallback.
+Confirm OpenSSL support, JDBC startup and the 16-to-18 release rehearsal before
+deployment. The production default stays on 16.16. Both rehearsal profiles
+use the platform-managed Flyway module. Before changing the default, also run
+[`./scripts/dev test-postgres18-compose`](../dev/README.md#postgresql-18-compose-candidate)
+and the release checks against the same revision. A successful OpenSSL probe
+alone cannot confirm what the application negotiated over JDBC.
+
+### PostgreSQL 19 decision
+
+Keep 16.16. PostgreSQL supports the 16 line through 2028-11-09.
+[Flyway's compatibility matrix](https://documentation.red-gate.com/flyway/getting-started-with-flyway/system-requirements/supported-databases-and-versions)
+lists PostgreSQL through 18. Compatibility of the deployed engine with 19
+remains unverified. PostgreSQL 19's [default TLS groups](https://www.postgresql.org/docs/19/runtime-config-connection.html#GUC-SSL-GROUPS)
+are X25519 and P-256. A server upgrade alone will not enable hybrid database TLS.
+
+Before changing the default:
+
+1. Run the existing 16 suite and [the isolated 19 rehearsal](../dev/README.md#postgresql-18-and-19-rehearsals).
+   Check Flyway validation, Hibernate startup, authenticated endpoints, IDLE
+   scheduling, secret rotation, deduplication and post-restore writes.
+2. Test the packaged app with a new volume mounted at `/var/lib/postgresql`.
+   [Official images since 18](https://github.com/docker-library/docs/blob/master/postgres/README.md)
+   use a version-specific data directory. Adapt the TLS entrypoint's hard-coded
+   `/var/lib/postgresql/data` certificate paths separately. Verify persistence
+   after recreation, JDBC hostname checks, hybrid negotiation with an explicit
+   supported group policy and classical fallback. Never attach the 16 data
+   directory to 19.
+3. Rehearse a [logical restore or pg_upgrade](https://www.postgresql.org/docs/19/upgrading.html)
+   on isolated copies, including roles and grants, collation/index checks,
+   sequence state, full row counts and encrypted records with the matching keys.
+   Keep external delivery disabled throughout. Verify a restore to 16 as well.
+4. Before an approved cutover, pause writes and polling, take a final verified
+   backup and retain the original cluster. Roll back before accepting new
+   writes or reconcile them first. Resuming a stale cluster can repeat imports.
+
 ## Audit dated 2026-12-28
 
 The GitHub CLI listed eleven open Dependabot PRs. Their proposed changes

@@ -101,3 +101,18 @@ test('subscribeExtensionEvents points the shared SSE helper at the extension str
   assert.equal(streamRequest.token, 'token-1')
   assert.equal(typeof subscription.close, 'function')
 })
+
+test('status reports only the negotiated exchange on a direct response', async (t) => {
+  for (const [exchange, redirected, expected] of [
+    ['classical', false, true], ['hybrid', false, false], [null, false, false],
+    ['unknown', false, false], ['classical', true, false]
+  ]) {
+    const response = jsonResponse({ classicalTls: true })
+    response.redirected = redirected
+    if (exchange) response.headers.set('X-InboxBridge-Key-Exchange', exchange)
+    t.mock.method(global, 'fetch', async () => response)
+    const status = await fetchStatus('https://mail.example.com', 'token-1')
+    assert.equal(status.classicalTls, expected)
+    t.mock.restoreAll()
+  }
+})

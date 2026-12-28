@@ -93,7 +93,12 @@ Run backend builds sequentially because they share `target/quarkus-app`.
 Use Eclipse Temurin 25.0.5.1+2 or a later patched Java 25. CI and release
 smoke tests check the installed version. After recreating the development
 stack, run `./scripts/dev security-post-quantum` to exercise verified TLS and
-classical compatibility. See [the dependency audit](docs/DEPENDENCIES.md).
+classical compatibility, including the key exchange response header. For
+PostgreSQL qualification run `./scripts/dev test-postgres18` or
+`./scripts/dev test-postgres19` separately
+from the default PostgreSQL 16 suite. See [the dependency audit](docs/DEPENDENCIES.md).
+The 18 default also requires the [direct Compose upgrade rehearsal](dev/README.md#postgresql-18-compose-candidate)
+and the release image migration and rollback checks to pass.
 
 Frontend:
 
@@ -130,7 +135,7 @@ Recent Compose/Bake versions may require explicit permission for this repository
 ```bash
 docker compose build --print inboxbridge inboxbridge-admin > /tmp/inboxbridge-bake.json
 docker buildx bake -f /tmp/inboxbridge-bake.json --allow=network.host --pull --load
-docker compose up -d --force-recreate --no-deps inboxbridge inboxbridge-admin
+docker compose up -d --no-build --force-recreate --no-deps inboxbridge inboxbridge-admin
 ```
 
 The final command assumes PostgreSQL and certificate initialization are already

@@ -1627,3 +1627,56 @@ Use `./scripts/dev security-post-quantum` after deployment alongside the
 runtime checks. Use clean, sequential Maven verification and rebuild the
 PostgreSQL package after packaged H2 tests. See [setup](docs/SETUP.md#configuration-backups)
 for recovery, compatibility and key management.
+
+### TLS warnings and PostgreSQL qualification (2026-12-28)
+
+The bundled HTTPS edge reports the negotiated key exchange category using
+`X-InboxBridge-Key-Exchange`. Keep TLS 1.2 fallback limited to ECDHE with AEAD.
+The web app, Go and Chromium/Firefox popups warn on confirmed classical
+exchange. External terminators must replace or remove the header. It makes
+no claim about a mail provider or PostgreSQL. Recheck both image smoke modes.
+
+PostgreSQL 16.16 stays the deployment baseline. Use `./scripts/dev test-postgres19`
+for isolated 19.0 tests including a synthetic 16-to-19 logical restore. This
+path awaits runtime verification. See [the review](docs/DEPENDENCIES.md#postgresql-19-decision)
+for upgrade criteria and outstanding pgJDBC 42.7.14 advisories. Earlier
+successful validation predates this warning and restore test.
+
+### Preserve database state across releases (2026-12-28)
+
+Keep [the upgrade guide](docs/UPGRADE.md) current with the default database
+version, migration status and rationale. The release workflow includes it
+in the ZIP and embeds it above the artifact list in GitHub release notes,
+substituting the release tag and linking to that tag's documentation.
+Keep the detailed backup, migration and rollback procedures in docs/SETUP.md.
+
+Keep the production PostgreSQL 16 mount and Compose volume key unchanged
+on routine releases. Startup detects root and nested layouts, rejects ambiguous
+or partial clusters and stages TLS material outside PGDATA. Plain Compose
+down/up rebuilds the installed source release. Old settings require existing
+storage by default. Only the new template selects auto bootstrap. Check CA
+reuse and preserve the separate system identifiers in `certs/database-state/`.
+Existing databases must contain InboxBridge tables and users. Production
+Compose enforces Hibernate validation and disables Flyway cleaning.
+Keep V1–V75 immutable. CI rehearses all ten distinct schemas from the 14
+release tags through v0.8.5. Pass the synthetic V45 dump into the Compose
+release check for real application startup, repeated down/up and rollback.
+These runtime checks still need Docker verification.
+
+The opt-in [16-to-18 migration](docs/SETUP.md#postgresql-16-to-18) accepts
+a stopped stock volume, never writes to the original, creates a separate
+external volume and gates activation on a verified restore from the recorded
+16 source. A recorded 18 activation blocks implicit rollback. Do not select
+that volume automatically, drop the 16 fallback or run against operator
+data during development. Use `./scripts/dev test-postgres18` and the release
+image rehearsal for the real migration and rollback checks. The latter also
+checks hybrid and classical database TLS. Runtime verification is pending.
+
+The proposed PostgreSQL 18 default is staged in a test-only Compose override.
+Run `./scripts/dev test-postgres18-compose` and the release migration and
+rollback checks before switching the shipped default. Both workflows exercise
+plain Compose down/up with a populated legacy schema, recheck writes after
+restart, compare the read-only original, reject a missing target and check
+the negotiated JDBC group. The Java suite restores all ten released schema
+versions before applying the pending Flyway migrations on the target.
+Keep PQC for database traffic first in the release guide's reasons for 18.

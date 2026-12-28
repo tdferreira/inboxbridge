@@ -83,6 +83,9 @@ jobs:
       - name: Verify backend and package runtime
         run: mvn -q -Dit.test='*QuarkusIT' verify
 
+      - name: Rehearse released database schemas and PostgreSQL restore
+        run: mvn -q -Dinboxbridge.test.postgres.image=postgres:18.7 -Dinboxbridge.test.legacyDump="$RUNNER_TEMP/released.dump" -Dtest=PostgresUpgradeTest test
+
       - name: Install frontend dependencies
         working-directory: admin-ui
         run: npm ci
@@ -94,6 +97,7 @@ jobs:
       - name: Validate workflows and release helpers
         run: |
           python3 scripts/security/test-workflows.py
+          python3 scripts/validation/test-postgres-storage.py
           python3 scripts/release/test-images.py
           python3 scripts/security/test-repository-privacy.py
           python3 scripts/security/test-secrets-rules.py
@@ -143,7 +147,8 @@ jobs:
           FRONTEND_IMAGE: inboxbridge-frontend:release-check
         run: |
           sh scripts/release/build-images.sh "$RUNNER_TEMP/inboxbridge-runtime"
-          sh scripts/release/smoke-images.sh
+          LEGACY_DUMP="$RUNNER_TEMP/released.dump" sh scripts/release/smoke-images.sh
+          LEGACY_DUMP="$RUNNER_TEMP/released.dump" bash scripts/validation/test-postgres18-compose.sh
           sh scripts/release/smoke-proxy-images.sh
 
       - name: Set up QEMU
@@ -173,7 +178,7 @@ jobs:
           TAG_NAME: ${{ steps.release_meta.outputs.tag_name }}
         run: |
           mkdir -p release-assets
-          cp README.md LICENSE docker-compose.yml .env.example Dockerfile pom.xml release-assets/
+          cp README.md LICENSE docker-compose.yml .env.example .dockerignore Dockerfile pom.xml release-assets/
           cp -R docs release-assets/docs
           cp -R docker src scripts release-assets/
           cp docker-compose.images.yml release-assets/
@@ -225,7 +230,14 @@ jobs:
           jq -r '.body' generated-release-notes.json > generated-release-notes-body.md
           CHANGELOG_URL="$(grep -Eo 'https://github.com/[^ )]+/compare/[^ )]+' generated-release-notes-body.md | tail -n 1 || true)"
 
-          cat > release-notes.md <<EOF
+          # Publish the bundled guide as data. Resolve its local links against
+          # the release tag so readers never follow a newer branch's procedure.
+          sed -E -e 's/^#/##/' -e "s/^   release=vX\.Y\.Z$/   release=${TAG_NAME}/" \
+            -e "s|\]\(([A-Za-z0-9_]+\.md)|](${DOCS_BASE_URL}/docs/\1|g" \
+            docs/UPGRADE.md > release-notes.md
+
+          cat >> release-notes.md <<EOF
+
           ## Install And Artifacts
 
           ### Main InboxBridge bundle
@@ -236,7 +248,8 @@ jobs:
           Install and upgrade documentation:
 
           - [Project overview and quick start](${DOCS_BASE_URL}/README.md)
-          - [Upgrade an existing installation](${DOCS_BASE_URL}/docs/SETUP.md#upgrade-an-existing-installation)
+          - [Upgrade guide](${DOCS_BASE_URL}/docs/UPGRADE.md)
+          - [Detailed installation upgrade steps](${DOCS_BASE_URL}/docs/SETUP.md#upgrade-an-existing-installation)
           - [Full setup guide](${DOCS_BASE_URL}/docs/SETUP.md)
           - [OAuth provider setup](${DOCS_BASE_URL}/docs/OAUTH_SETUP.md)
           - [Trust the local CA / HTTPS setup](${DOCS_BASE_URL}/docs/TRUST_LOCAL_CA.md)

@@ -27,6 +27,7 @@ quarkus:
     log:
       sql: false
   flyway:
+    clean-disabled: true
     migrate-at-start: true
   log:
     category:

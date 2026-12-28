@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feature/hybrid-tls-dependency-refresh
   pull_request:
   workflow_dispatch:
 
@@ -72,6 +73,9 @@ jobs:
       - name: Run backend tests
         run: mvn -q -Dit.test='*QuarkusIT' verify
 
+      - name: Rehearse released database schemas and PostgreSQL restore
+        run: mvn -q -Dinboxbridge.test.postgres.image=postgres:18.7 -Dinboxbridge.test.legacyDump="$RUNNER_TEMP/released.dump" -Dtest=PostgresUpgradeTest test
+
       - name: Check workflow security regressions
         run: python3 scripts/security/test-workflows.py
 
@@ -116,10 +120,12 @@ jobs:
           BACKEND_IMAGE: inboxbridge-backend:ci
           FRONTEND_IMAGE: inboxbridge-frontend:ci
         run: |
+          python3 scripts/validation/test-postgres-storage.py
           python3 scripts/release/test-images.py
           python3 scripts/release/prepare-images.py "$RUNNER_TEMP/inboxbridge-runtime"
           sh scripts/release/build-images.sh "$RUNNER_TEMP/inboxbridge-runtime"
-          sh scripts/release/smoke-images.sh
+          LEGACY_DUMP="$RUNNER_TEMP/released.dump" sh scripts/release/smoke-images.sh
+          LEGACY_DUMP="$RUNNER_TEMP/released.dump" bash scripts/validation/test-postgres18-compose.sh
           sh scripts/release/smoke-proxy-images.sh
 
       - name: Validate GitHub Pages site generator

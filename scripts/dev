@@ -43,6 +43,21 @@ case "$command" in
   backend) compose run --rm backend-tools mvn "$@" ;;
   frontend) compose run --rm frontend-tools "$@" ;;
   test-backend) compose run --rm backend-tools mvn -B test "$@" ;;
+  test-postgres18-compose)
+    # Use isolated development images and a synthetic Flyway dump. The
+    # rehearsal creates its own project and does not start the dev stack.
+    compose run --rm backend-tools mvn -B -Dinboxbridge.test.postgres.image=postgres:18.7 \
+      -Dinboxbridge.test.legacyDump=/workspace/target/released.dump -Dtest=PostgresUpgradeTest test
+    "$ROOT/scripts/dev" build
+    BACKEND_IMAGE="$DEV_PROJECT-inboxbridge" FRONTEND_IMAGE="$DEV_PROJECT-inboxbridge-admin" \
+      LEGACY_DUMP="$ROOT/target/released.dump" bash scripts/validation/test-postgres18-compose.sh
+    ;;
+  test-postgres18|test-postgres19)
+    image=postgres:18.7
+    if [ "$command" = test-postgres19 ]; then image=postgres:19.0; fi
+    compose run --rm backend-tools mvn -B "-Dinboxbridge.test.postgres.image=$image" \
+      -Dtest='Postgres*QuarkusTest,AdminSecretManagementTransitQuarkusTest,PostgresUpgradeTest' test
+    ;;
   test-frontend) compose run --rm frontend-tools sh -c 'npm install --global "$(node -p "require(\"./package.json\").packageManager")" && npm ci && npm run test:run -- --maxWorkers=1' ;;
   build)
     compose run --rm backend-tools mvn -B -DskipTests package
@@ -54,6 +69,7 @@ case "$command" in
   security-static)
     python3 scripts/security/test-workflows.py
     python3 scripts/security/test-compose-ports.py
+    python3 scripts/validation/test-postgres-storage.py
     sh scripts/security/test-cert-init.sh
     ;;
   security-runtime)
@@ -67,5 +83,5 @@ case "$command" in
   logs) compose logs "$@" ;;
   ca) compose cp cert-init:/certs/ca.crt .dev-local/ca.crt ;;
   config) compose config --quiet ;;
-  *) printf '%s\n' 'Usage: ./scripts/dev {doctor|test-backend|test-frontend|build|up|down|status|logs|ca|security-static|security-runtime|security-post-quantum|backend <mvn args>|frontend <command...>|config}' ;;
+  *) printf '%s\n' 'Usage: ./scripts/dev {doctor|test-backend|test-postgres18|test-postgres18-compose|test-postgres19|test-frontend|build|up|down|status|logs|ca|security-static|security-runtime|security-post-quantum|backend <mvn args>|frontend <command...>|config}' ;;
 esac

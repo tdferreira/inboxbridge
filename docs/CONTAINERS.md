@@ -29,7 +29,11 @@ docker compose -f docker-compose.yml -f docker-compose.images.yml up -d --no-bui
 The override preserves standard TLS, private backend/database ports, per-service
 certificate mounts, configuration and PostgreSQL storage. `--no-build` prevents
 compilation even though the base Compose file also supports source builds.
+Follow the [upgrade checklist](UPGRADE.md) before changing image references.
 Back up the database and preserve encryption/vault material before upgrades.
+If you already migrated to PostgreSQL 18, append
+`-f docker/compose.postgres18.yaml` after the image override and before the
+subcommand in both commands above. Explicit file arguments replace `COMPOSE_FILE`.
 V74/V75 add nullable IDLE settings; rollback requires the prior database backup
 as well as the old images. Never copy a running PostgreSQL folder as a file backup.
 
