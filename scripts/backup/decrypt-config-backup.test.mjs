@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { constants, createCipheriv, createHash, encapsulate, generateKeyPairSync, publicEncrypt, randomBytes } from 'node:crypto'
-import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -59,7 +59,17 @@ test('CLI authenticates before writing, creates private files and refuses overwr
     const f = fixture()
     const backup = join(directory, 'backup.json'); const key = join(directory, 'private.pem'); const output = join(directory, 'recovered.json')
     writeFileSync(backup, JSON.stringify(f.backup)); writeFileSync(key, f.pem, { mode: 0o600 })
-    const run = () => spawnSync(process.execPath, [fileURLToPath(new URL('./decrypt-config-backup.mjs', import.meta.url)), backup, key, output], { encoding: 'utf8' })
+    const script = fileURLToPath(new URL('./decrypt-config-backup.mjs', import.meta.url))
+    const run = (input = 'backup.json', recipient = 'private.pem', target = 'recovered.json') =>
+      spawnSync(process.execPath, [script, input, recipient, target], { cwd: directory, encoding: 'utf8' })
+    for (const unsafe of ['../other', backup, 'sub/file', '..', 'sub\\file', 'C:input']) {
+      for (const args of [[unsafe], [undefined, unsafe], [undefined, undefined, unsafe]]) {
+        assert.match(run(...args).stderr, /plain filenames/)
+      }
+    }
+    symlinkSync(backup, join(directory, 'link'))
+    assert.equal(run('link').status, 1)
+    assert.equal(run(undefined, undefined, 'link').status, 1)
     const invalid = { ...f.backup, ciphertext: randomBytes(32).toString('base64') }
     writeFileSync(backup, JSON.stringify(invalid))
     assert.equal(run().status, 1)
@@ -68,12 +78,13 @@ test('CLI authenticates before writing, creates private files and refuses overwr
     assert.equal(run().status, 0)
     const recovered = openSync(output, 'r')
     try {
-      assert.equal(fstatSync(recovered).mode & 0o777, 0o600)
+      const retry = run()
+      assert.equal(retry.status, 1)
+      assert.match(retry.stderr, /EEXIST/)
+      const stat = fstatSync(recovered)
+      assert.equal(stat.mode & 0o777, 0o600)
+      assert.equal(stat.nlink, 1)
       assert.deepEqual(readFileSync(recovered), f.plaintext)
     } finally { closeSync(recovered) }
-    const retry = run()
-    assert.equal(retry.status, 1)
-    assert.match(retry.stderr, /EEXIST/)
-    assert.deepEqual(readFileSync(output), f.plaintext)
   } finally { rmSync(directory, { recursive: true, force: true }) }
 })

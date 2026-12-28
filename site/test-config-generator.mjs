@@ -34,6 +34,10 @@ assert.equal(config.sourceFetchMode, 'IDLE')
 assert.equal(config.multiUserEnabled, false)
 
 const envText = generateEnvText(configuredInput)
+for (const starter of [envText, generateEnvText({})]) {
+  assert.deepEqual(starter.split('\n').filter(line => line.startsWith('INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=')),
+    ['INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=auto'])
+}
 const jdbcDefault = 'jdbc:postgresql://postgres:5432/inboxbridge?sslmode=verify-full&sslrootcert=/etc/inboxbridge/certs/ca.crt'
 assert.equal(config.jdbcUrl, jdbcDefault)
 assert.ok(envText.split('\n').includes(`JDBC_URL=${jdbcDefault}`))

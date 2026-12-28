@@ -1678,3 +1678,9 @@ Keep the runtime HBA guard outside PGDATA on both supported server versions.
 Reject plaintext TCP before including existing rules. The Compose rehearsals
 must check explicit rejection on loopback and the service address, verified
 TLS and socket access on fresh, migrated, restarted and rollback clusters.
+The setup generator includes the same auto bootstrap opt-in as the starter
+template. Fresh 18 installations persist an identity-bound `18.bootstrap`
+marker until the schema and first user exist. Exercise container recreation
+before the first backend start. Existing or migrated clusters must fail
+closed on missing data. The offline recovery CLI accepts plain filenames
+inside a private working directory and refuses symlink inputs.

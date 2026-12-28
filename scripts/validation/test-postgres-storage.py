@@ -248,6 +248,37 @@ case "$*" in *pg_control_system*) echo 123 ;; *) echo "$RESULT" ;; esac''')]:
             self.assertEqual(marker.exists(), response == 't')
         self.assertEqual(marker.read_text(), '321')
 
+    def test_fresh_bootstrap_survives_recreation_only_on_the_original_cluster(self):
+        for name, body in [('pg_isready', 'exit 0'), ('psql', '''
+case "$*" in *pg_control_system*) echo "$IDENTITY" ;; *) echo "$READY" ;; esac''')]:
+            stub = self.volume / name
+            stub.write_text('#!/bin/sh\n' + body + '\n')
+            stub.chmod(0o700)
+        first = self.volume / 'first'
+        pending = self.volume / '18.bootstrap'
+        first.touch()
+
+        def probe(identity='123', ready='f', ok=False):
+            env = dict(os.environ, PG_MAJOR='18', IDENTITY=identity, READY=ready,
+                       INBOXBRIDGE_REQUIRE_EXISTING_DATABASE='auto', INBOXBRIDGE_POSTGRES18_AUTOMATIC='1',
+                       PATH=str(self.volume) + ':' + os.environ['PATH'])
+            result = subprocess.run(['bash', '-c', 'source docker/postgres-healthcheck.sh; check_database "$1" "$2"',
+                                     'test', self.volume, first], cwd=ROOT, env=env, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+
+        probe(ok=True)
+        self.assertEqual(pending.read_text().strip(), '123')
+        first.unlink()
+        probe(ok=True)
+        probe(identity='456')
+        (self.volume / '16').touch()
+        probe()
+        (self.volume / '16').unlink()
+        probe(ready='t', ok=True)
+        self.assertFalse(pending.exists())
+        first.touch()
+        probe()  # A lingering /run file cannot reopen a completed bootstrap.
+
     def test_cutover_requires_explicit_external_volume_and_replaces_the_old_mount(self):
         (self.volume / '.env').touch()
         compose = ['docker', 'compose', '--project-directory', str(self.volume), '--env-file', '/dev/null',

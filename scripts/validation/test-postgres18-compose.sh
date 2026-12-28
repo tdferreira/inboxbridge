@@ -224,6 +224,11 @@ echo 'PostgreSQL 16 to 18 plain Compose upgrade, JDBC hybrid TLS, restart, origi
   write_settings
   echo 'INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=auto' >> .env
   prepare_deployment
+  # Recreate the database before the backend ever gets to run Flyway.
+  docker compose up -d --wait postgres
+  fresh_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
+  docker compose exec -T postgres test -s /var/lib/inboxbridge-state/18.bootstrap
+  docker compose down
   docker compose up -d
   for attempt in {1..90}; do
     if [[ $(sql -c 'SELECT count(*) FROM app_user' 2>/dev/null) == 1 ]]; then break; fi
@@ -232,6 +237,9 @@ echo 'PostgreSQL 16 to 18 plain Compose upgrade, JDBC hybrid TLS, restart, origi
   [[ $(sql -c 'SHOW server_version_num') == 18???? ]] || exit 1
   initial=$(sql -c "SELECT user_handle FROM app_user WHERE username='admin'")
   [[ -n $initial ]] || exit 1
+  [[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') == "$fresh_id" ]] || exit 1
+  docker compose exec -T postgres bash /opt/inboxbridge/docker/postgres-healthcheck.sh
+  docker compose exec -T postgres test ! -e /var/lib/inboxbridge-state/18.bootstrap
   check_transport
   docker compose down && docker compose up -d
   check_transport

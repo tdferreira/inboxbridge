@@ -160,6 +160,8 @@ test -n "$admin_handle"
 original_id=$(cluster_id)
 test -n "$original_id"
 if [ -n "${LEGACY_DUMP:-}" ]; then test "$original_id" = "$legacy_id"; fi
+# The 16 healthcheck rebinds the legacy cluster after the marker was moved.
+test "$(compose exec -T postgres cat /var/lib/inboxbridge-state/16)" = "$original_id"
 check_data 16
 compose down && compose up -d
 check_stack

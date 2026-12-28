@@ -1,6 +1,7 @@
 // Offline recovery only. Never send the private key to the InboxBridge server.
 import { constants, createDecipheriv, createHash, createPrivateKey, createPublicKey, decapsulate, privateDecrypt } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { closeSync, constants as fsFlags, fstatSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const FORMAT = 'inboxbridge-encrypted-config-backup-v2'
@@ -34,14 +35,37 @@ export function decryptBackup(backup, pem) {
   } finally { dataKey.fill(0) }
 }
 
+// The working directory is the recovery boundary. Reject paths instead of
+// silently redirecting an operator's request to a different file.
+function recoveryName(value) {
+  const name = basename(value)
+  if (!name || name !== value || name === '.' || name === '..' || /[\\/:\0]/.test(name)) {
+    throw new Error('Use plain filenames in the private recovery directory.')
+  }
+  return name
+}
+
+function readInput(name) {
+  if (!fsFlags.O_NOFOLLOW) throw new Error('Recovery requires support for O_NOFOLLOW.')
+  const fd = openSync(name, fsFlags.O_RDONLY | fsFlags.O_NOFOLLOW | fsFlags.O_NONBLOCK)
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error('Recovery inputs must be regular files.')
+    return readFileSync(fd)
+  } finally { closeSync(fd) }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const [backupPath, privateKeyPath, outputPath, ...extra] = process.argv.slice(2)
+    const [backupPath, privateKeyPath, outputPath, ...extra] = process.argv.slice(2).map(recoveryName)
     if (!outputPath || extra.length) throw new Error('Usage: node decrypt-config-backup.mjs backup.json private-key.pem recovered.json')
-    const plaintext = decryptBackup(JSON.parse(readFileSync(backupPath, 'utf8')), readFileSync(privateKeyPath))
+    const backup = JSON.parse(readInput(backupPath).toString('utf8'))
+    const pem = readInput(privateKeyPath)
     try {
-      writeFileSync(outputPath, plaintext, { flag: 'wx', mode: 0o600 })
-    } finally { plaintext.fill(0) }
+      const plaintext = decryptBackup(backup, pem)
+      try {
+        writeFileSync(outputPath, plaintext, { flag: 'wx', mode: 0o600 })
+      } finally { plaintext.fill(0) }
+    } finally { pem.fill(0) }
     console.log('Recovered configuration written with private file permissions.')
   } catch (error) {
     console.error(`Backup recovery failed: ${error.message}`)

@@ -575,12 +575,14 @@ remain readable.
 Recover either format offline with Node 26 LTS, using a new output file on
 a protected volume. The recovery script verifies the recipient and authenticates
 the entire backup before creating the file with owner-only permissions.
-Run it as an unprivileged user in a private directory. You choose all three
-paths, including the output location. Never supply paths from an untrusted
-request or run the CLI as a service.
+Run it as an unprivileged user on Linux or macOS in a private offline
+directory containing the backup and a temporary copy of the key. Use plain
+filenames in that directory. The CLI rejects paths and symbolic links and
+requires support for `O_NOFOLLOW`. Keep the original key separate and remove
+the temporary copy after recovery.
 
 ```bash
-node scripts/backup/decrypt-config-backup.mjs backup.json backup-key.pem recovered.json
+node /path/to/inboxbridge/scripts/backup/decrypt-config-backup.mjs backup.json backup-key.pem recovered.json
 ```
 
 The recovered JSON contains the configuration in plaintext. Recovery does
