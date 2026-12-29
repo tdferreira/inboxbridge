@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Tag name to release, for example v0.8.3"
+        description: "Tag name to release, for example v0.8.6"
         required: true
         type: string
 
@@ -230,11 +230,18 @@ jobs:
           jq -r '.body' generated-release-notes.json > generated-release-notes-body.md
           CHANGELOG_URL="$(grep -Eo 'https://github.com/[^ )]+/compare/[^ )]+' generated-release-notes-body.md | tail -n 1 || true)"
 
-          # Publish the bundled guide as data. Resolve its local links against
-          # the release tag so readers never follow a newer branch's procedure.
-          sed -E -e 's/^#/##/' -e "s/^   release=vX\.Y\.Z$/   release=${TAG_NAME}/" \
-            -e "s|\]\(([A-Za-z0-9_]+\.md)|](${DOCS_BASE_URL}/docs/\1|g" \
-            docs/UPGRADE.md > release-notes.md
+          # Only include highlights for this exact tag. Treat Markdown as data
+          # and link both the summary and the guide to the tagged documentation.
+          version="${TAG_NAME#v}"
+          summary="docs/RELEASE_${version//./_}.md"
+          {
+            if [[ -f "$summary" ]]; then
+              cat "$summary"
+              printf '\n'
+            fi
+            cat docs/UPGRADE.md
+          } | sed -E -e 's/^#/##/' -e "s/^   release=vX\.Y\.Z$/   release=${TAG_NAME}/" \
+            -e "s|\]\(([A-Za-z0-9_]+\.md)|](${DOCS_BASE_URL}/docs/\1|g" > release-notes.md
 
           cat >> release-notes.md <<EOF
 

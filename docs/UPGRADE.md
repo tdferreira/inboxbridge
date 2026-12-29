@@ -17,7 +17,13 @@ an explicit PostgreSQL 18 volume, keep its override and volume selection.
    Test the restore on an isolated system. Preserve the original `.env`,
    encryption keys, `certs/`, Docker context, Compose project name and volumes.
    **Never run `docker compose down -v` during an upgrade.**
-2. Download the release ZIP and its checksum into the original deployment
+2. Check any explicit `JDBC_URL` **before** starting the new version. It
+   overrides the secure default. The bundled server rejects plaintext TCP
+   even on loopback. Replace `sslmode=disable` or an old URL without
+   certificate verification with the [documented JDBC URL](SETUP.md#minimum-local-bootstrap)
+   using `sslmode=verify-full` and the matching CA and hostname. Keep your
+   existing configuration and keys. Do not copy fresh-install defaults over them.
+3. Download the release ZIP and its checksum into the original deployment
    directory. For the standard source deployment, make sure `release` matches
    the downloaded tag. Run these commands only after verifying your backup.
 
@@ -34,17 +40,14 @@ an explicit PostgreSQL 18 volume, keep its override and volume selection.
    update both image references together and keep all existing Compose
    overrides, including any PostgreSQL 18 selection.
 
-3. Check `docker compose ps -a`. Both migration workers should exit with
-   code 0 and PostgreSQL should be healthy. Sign in with an existing account and confirm
-   the application version, mailboxes and recent imports. If the database
+4. Check `docker compose ps -a`. Both `postgres-export` and `postgres-restore`
+   should exit with code 0 and PostgreSQL should be healthy. Sign in with
+   an existing account and confirm the application version, mailboxes
+   and recent imports. If the database
    check fails or the installation looks empty, **stop the stack** and
    [check the original storage](SETUP.md#upgrade-an-existing-installation).
    Do not reset the database or bypass its identity checks. Verify encrypted
    credentials before resuming polling. Make a new backup after acceptance.
-   An explicit `JDBC_URL` overrides the secure default. Check older URLs
-   against [the TLS settings](SETUP.md) for full certificate verification.
-   Replace any `sslmode=disable` setting before upgrading. The bundled
-   server rejects plaintext TCP connections even on loopback.
 
 ## Why PostgreSQL 18?
 

@@ -96,12 +96,14 @@ class WorkflowSecurityTests(unittest.TestCase):
 gh() { echo '{}'; }
 jq() { echo 'Generated changes https://github.com/example/bridge/compare/old...new'; }
 """
-        for tag in ("v1.2.3", "v1.2.3-rc.1"):
+        for tag in ("v0.8.6", "v1.2.3", "v1.2.3-rc.1"):
             with self.subTest(tag=tag), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 (root / "docs").mkdir()
                 guide = (ROOT / "docs/UPGRADE.md").read_text()
                 (root / "docs/UPGRADE.md").write_text(guide)
+                summary = (ROOT / "docs/RELEASE_0_8_6.md").read_text()
+                (root / "docs/RELEASE_0_8_6.md").write_text(summary)
                 base = f"https://github.com/example/bridge/blob/{tag}"
                 env = dict(PATH=os.environ["PATH"], TAG_NAME=tag, DOCS_BASE_URL=base,
                            REPOSITORY="example/bridge", RELEASE_BUNDLE=f"inboxbridge-{tag}.zip",
@@ -112,12 +114,22 @@ jq() { echo 'Generated changes https://github.com/example/bridge/compare/old...n
                                         capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 notes = (root / "release-notes.md").read_text()
-                self.assertTrue(notes.startswith("## Upgrading InboxBridge"))
+                if tag == "v0.8.6":
+                    self.assertTrue(notes.startswith("## InboxBridge 0.8.6\n"))
+                    self.assertIn("### What changed", notes)
+                    self.assertLess(notes.index("### What changed"), notes.index("## Upgrading InboxBridge"))
+                    self.assertIn("ML-KEM-768", notes)
+                    self.assertIn("RSA-OAEP-SHA256", notes)
+                else:
+                    self.assertTrue(notes.startswith("## Upgrading InboxBridge"))
+                    self.assertNotIn("InboxBridge 0.8.6", notes)
+                self.assertEqual(notes.count("## Upgrading InboxBridge"), 1)
                 self.assertIn(f"   release={tag}\n", notes)
                 self.assertNotIn("vX.Y.Z", notes)
                 self.assertIn('sha256sum -c "inboxbridge-${release}.sha256"', notes)
                 self.assertIn("docker compose down && docker compose up -d", notes)
                 self.assertIn("Never run `docker compose down -v`", notes)
+                self.assertLess(notes.index("sslmode=verify-full"), notes.index("   release="))
                 self.assertIn("PostgreSQL 18 is now the default", notes)
                 self.assertIn("postgres18_data", notes)
                 self.assertIn("X25519MLKEM768", notes)
@@ -129,7 +141,8 @@ jq() { echo 'Generated changes https://github.com/example/bridge/compare/old...n
                 self.assertIn(f"{base}/docs/UPGRADE.md", notes)
                 self.assertIn("Generated changes https://github.com/example/bridge/compare/old...new", notes)
                 self.assertEqual((root / "output").read_text(), "notes_file=release-notes.md\n")
-                for link in re.findall(r"\]\(([^)]+)\)", guide):
+                source = summary + guide if tag == "v0.8.6" else guide
+                for link in re.findall(r"\]\(([^)]+)\)", source):
                     if link.startswith("https://"):
                         self.assertIn(link, notes)
                         continue

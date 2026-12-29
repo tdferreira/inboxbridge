@@ -1606,6 +1606,16 @@ tag triggers the existing Release workflow, which rebuilds/tests the exact tag,
 checks both ingress modes, publishes amd64/arm64 images, and attaches bundles,
 checksums and extension packages before finalizing the immutable release.
 
+## Release 0.8.6 preparation
+
+PR #137 prepares backend and admin UI 0.8.6. Chromium and Firefox move to
+0.2.2 together because the shared popup now reports classical TLS. Keep each
+package and manifest aligned. The release workflow renders the matching
+version summary (for example [0.8.6](docs/RELEASE_0_8_6.md)) followed by the
+[upgrade guide](docs/UPGRADE.md), with links pinned to the release tag.
+Run `python3 scripts/security/test-workflows.py` to preview the rendering
+checks offline. Version preparation does not create a tag or publish assets.
+
 ## Dependency and post-quantum defaults (2026-12-28)
 
 The [dependency audit](docs/DEPENDENCIES.md) maps all eleven open Dependabot
