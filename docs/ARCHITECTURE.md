@@ -171,9 +171,13 @@ infrastructure details:
   package.
 - `ConfigBackupService` also lives under `dev.inboxbridge.service.security`.
   It exposes a redacted config snapshot plus a secret-bearing export encrypted
-  to an operator-provided RSA public key after fresh sensitive-action
-  reauthentication. The encrypted export is returned directly and never stored
-  server-side; only export metadata is audit-logged.
+  after fresh sensitive-action reauthentication and risk acknowledgement.
+  `ConfigBackupEncryption` validates the recipient before reading secrets.
+  The v2 default uses JDK ML-KEM-768 encapsulation with a fresh 256-bit AES-GCM
+  key, a 96-bit nonce and a 128-bit tag. Authenticated data binds the format,
+  algorithm and SHA-256 SPKI fingerprint. Only explicit RSA-OAEP-SHA256 requests
+  with at least 3072 bits produce v1 envelopes. The export is returned directly.
+  The audit stores only metadata. Offline recovery lives in `scripts/backup`.
 - `RemoteControlService`, `RemoteSessionService`,
   `RemoteServiceTokenAuthService`, and `RemotePollRateLimitService` now live
   together under `dev.inboxbridge.service.remote`, while
@@ -296,7 +300,44 @@ cross-browser modules plus concrete `chromium/` and `firefox/` targets.
 
 The remote page is also the only installable PWA surface in InboxBridge. The main `My InboxBridge` workspace remains a normal authenticated web app, while `/remote` can expose a browser install prompt when the origin is trusted and the browser considers it installable.
 
+## Database upgrades
+
+The standard [PostgreSQL 18 deployment](SETUP.md#postgresql-16-to-18)
+uses `postgres18_data` at `/var/lib/postgresql` and keeps the historical
+`postgres_data` volume read-only. Two offline services run before the server.
+The 16 worker detects root and nested layouts and exports a private copy
+of a cleanly stopped source. The 18 worker restores and checks a canonical
+data manifest. It records the target identifier after a clean shutdown.
+Later starts check the source control file, both system identifiers and
+restore markers. A partial target, changed original or missing active
+destination blocks startup. An identifier cannot distinguish stale physical
+copies of the same cluster. The explicit recovery and external-volume
+overrides disable the automatic workers.
+
+Older settings require existing storage. The new-install template allows
+empty storage only without a CA or cluster binding. TLS files live under
+`/run`. The database health check verifies users and Flyway history on upgrades
+and records identifiers in `certs/database-state/`. Compose enforces Hibernate
+validation and disables Flyway cleaning. The [Compose rehearsal](../dev/README.md#postgresql-18-compose-upgrade)
+tests restart, recovery guards and TLS against disposable data.
+
 ## Transport security
+
+Nginx uses OpenSSL's automatic groups with server preference. Temurin's JSSE
+defaults cover the backend, Jakarta Mail (including STARTTLS and IDLE), JDBC
+and JDK HTTPS clients. These stacks prefer hybrid X25519MLKEM768 in TLS 1.3
+and support secure classical negotiation with older peers. The peer determines
+what can actually be negotiated. An external TLS terminator controls the
+public handshake in proxy mode. The local RSA certificate chain authenticates
+the endpoints independently of the ephemeral key exchange.
+
+The HTTPS ingress classifies the negotiated `$ssl_curve` and `$ssl_protocol`
+on each response. TLS 1.2 fallback is limited to ECDHE with AES-GCM or
+ChaCha20-Poly1305. Both ingress modes suppress an upstream
+`X-InboxBridge-Key-Exchange` header. Only the TLS endpoint can supply it.
+Web clients observe direct same-origin API responses, including authentication
+errors. Extension popups use the status request. Missing or unknown values
+do not assert protection. See [operator guidance](SETUP.md#tls-connection-warnings).
 
 InboxBridge now treats encrypted transport as a hard runtime invariant across
 its browser, API, database, and mailbox edges:
@@ -306,8 +347,10 @@ its browser, API, database, and mailbox edges:
 - the admin UI proxy serves strict browser-facing security headers, including
   HSTS and a Content Security Policy, while the API layer mirrors the same
   defensive header baseline for JSON and SSE responses
-- backend-to-database traffic defaults to certificate-validated PostgreSQL TLS
-  in the local Docker profile
+- the bundled PostgreSQL server rejects non-TLS TCP connections before
+  evaluating the cluster's authentication rules. The runtime HBA file
+  includes the original file so socket maintenance and existing TLS rules
+  remain intact. JDBC defaults to full certificate and hostname verification.
 - source IMAP, source POP3, IMAP IDLE, and destination IMAP APPEND traffic now
   require TLS and reject insecure mailbox configurations instead of silently
   downgrading

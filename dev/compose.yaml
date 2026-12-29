@@ -1,20 +1,18 @@
 # Separate project and volumes for each checkout; never reads the production .env.
 services:
   backend-tools:
-    image: maven:3.10-eclipse-temurin-25
+    image: maven:3.10.3-eclipse-temurin-25@sha256:76d19431f9ac48f100fc7b0ba10590c643816dfbe302edc8edeca954c4772cbd
     working_dir: /workspace
     volumes:
       - ..:/workspace
       - maven-cache:/root/.m2
       - ${DEV_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
     environment:
-      # CVE-2026-114938: also protect Maven and its forked test JVMs.
-      JAVA_TOOL_OPTIONS: -XX:-UseBASE64Intrinsics
       TESTCONTAINERS_HOST_OVERRIDE: host.docker.internal
       DOCKER_API_VERSION: "1.44"
     profiles: [tools]
   frontend-tools:
-    image: node:26.13.1-bookworm-slim
+    image: node:26.15.1-bookworm-slim
     working_dir: /workspace/admin-ui
     volumes:
       - ..:/workspace
@@ -25,7 +23,7 @@ services:
       NODE_OPTIONS: --max-old-space-size=4096
     profiles: [tools]
   cert-init:
-    image: alpine:3.24.4
+    image: alpine:3.25.1
     volumes:
       - certificates:/certs
       - ../docker:/opt/inboxbridge/docker:ro
@@ -33,15 +31,69 @@ services:
       PUBLIC_HOSTNAME: localhost
       PUBLIC_PORT: ${DEV_PORT:-3000}
     command: [sh, /opt/inboxbridge/docker/cert-init.sh]
-  postgres:
+  postgres-export:
     image: postgres:16.16
+    network_mode: none
+    depends_on:
+      cert-init:
+        condition: service_completed_successfully
     environment:
-      PGDATA: /var/lib/postgresql/data/pgdata
+      INBOXBRIDGE_REQUIRE_EXISTING_DATABASE: auto
+    volumes:
+      - type: volume
+        source: database
+        target: /original
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: database18
+        target: /upgrade
+        volume:
+          nocopy: true
+      - database-state:/var/lib/inboxbridge-state
+      - type: volume
+        source: certificates
+        target: /etc/inboxbridge/certs
+        read_only: true
+        volume:
+          subpath: postgres
+      - ../docker:/opt/bridge:ro
+    entrypoint: [bash, /opt/bridge/postgres-upgrade.sh, prepare]
+
+  postgres-restore:
+    image: postgres:18.7
+    network_mode: none
+    depends_on:
+      postgres-export:
+        condition: service_completed_successfully
+    volumes:
+      - type: volume
+        source: database18
+        target: /var/lib/postgresql
+        volume:
+          nocopy: true
+      - database-state:/var/lib/inboxbridge-state
+      - ../docker:/opt/bridge:ro
+    entrypoint: [bash, /opt/bridge/postgres-upgrade.sh, finish]
+
+  postgres:
+    image: postgres:18.7
+    stop_grace_period: 2m
+    environment:
+      PGDATA: /var/lib/postgresql/18/docker
+      INBOXBRIDGE_POSTGRES18_AUTOMATIC: "1"
+      INBOXBRIDGE_REQUIRE_EXISTING_DATABASE: auto
       POSTGRES_DB: inboxbridge
       POSTGRES_USER: inboxbridge
       POSTGRES_PASSWORD: local-development-only
     volumes:
-      - database:/var/lib/postgresql/data
+      - type: volume
+        source: database18
+        target: /var/lib/postgresql
+        volume:
+          nocopy: true
+      - database-state:/var/lib/inboxbridge-state
       - type: volume
         source: certificates
         target: /etc/inboxbridge/certs
@@ -53,8 +105,10 @@ services:
     depends_on:
       cert-init:
         condition: service_completed_successfully
+      postgres-restore:
+        condition: service_completed_successfully
     healthcheck:
-      test: [CMD-SHELL, pg_isready -U inboxbridge -d inboxbridge]
+      test: [CMD, bash, /opt/inboxbridge/docker/postgres-healthcheck.sh]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -102,3 +156,5 @@ volumes:
   node-modules:
   certificates:
   database:
+  database18:
+  database-state:

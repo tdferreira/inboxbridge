@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Tag name to release, for example v0.8.3"
+        description: "Tag name to release, for example v0.8.6"
         required: true
         type: string
 
@@ -53,25 +53,28 @@ jobs:
           ref: ${{ steps.release_meta.outputs.tag_name }}
           persist-credentials: false
 
-      # Keep the Java4Shell workaround until Linux Temurin 25.0.5.1 is available.
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25'
+          verify-signature: true
           check-latest: true
           cache: maven
 
-      - name: Disable vulnerable Base64 intrinsic
-        run: echo 'JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics' >> "$GITHUB_ENV"
+      - name: Verify the Temurin security patch before running Maven
+        run: java -version 2>&1 | python3 scripts/security/check-java-runtime.py
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
           check-latest: true
           cache: npm
           cache-dependency-path: admin-ui/package-lock.json
+
+      - name: Check offline configuration backup recovery
+        run: node --test scripts/backup/decrypt-config-backup.test.mjs
 
       - name: Update npm
         working-directory: admin-ui
@@ -79,6 +82,9 @@ jobs:
 
       - name: Verify backend and package runtime
         run: mvn -q -Dit.test='*QuarkusIT' verify
+
+      - name: Rehearse released database schemas and PostgreSQL restore
+        run: mvn -q -Dtest.inboxbridge.postgres.image=postgres:18.7 -Dtest.inboxbridge.legacyDump="$RUNNER_TEMP/released.dump" -Dtest='Postgres*QuarkusTest,AdminSecretManagementTransitQuarkusTest,PostgresUpgradeTest' test
 
       - name: Install frontend dependencies
         working-directory: admin-ui
@@ -91,6 +97,7 @@ jobs:
       - name: Validate workflows and release helpers
         run: |
           python3 scripts/security/test-workflows.py
+          python3 scripts/validation/test-postgres-storage.py
           python3 scripts/release/test-images.py
           python3 scripts/security/test-repository-privacy.py
           python3 scripts/security/test-secrets-rules.py
@@ -140,7 +147,8 @@ jobs:
           FRONTEND_IMAGE: inboxbridge-frontend:release-check
         run: |
           sh scripts/release/build-images.sh "$RUNNER_TEMP/inboxbridge-runtime"
-          sh scripts/release/smoke-images.sh
+          LEGACY_DUMP="$RUNNER_TEMP/released.dump" sh scripts/release/smoke-images.sh
+          LEGACY_DUMP="$RUNNER_TEMP/released.dump" bash scripts/validation/test-postgres18-compose.sh
           sh scripts/release/smoke-proxy-images.sh
 
       - name: Set up QEMU
@@ -170,7 +178,7 @@ jobs:
           TAG_NAME: ${{ steps.release_meta.outputs.tag_name }}
         run: |
           mkdir -p release-assets
-          cp README.md LICENSE docker-compose.yml .env.example Dockerfile pom.xml release-assets/
+          cp README.md LICENSE docker-compose.yml .env.example .dockerignore Dockerfile pom.xml release-assets/
           cp -R docs release-assets/docs
           cp -R docker src scripts release-assets/
           cp docker-compose.images.yml release-assets/
@@ -222,7 +230,21 @@ jobs:
           jq -r '.body' generated-release-notes.json > generated-release-notes-body.md
           CHANGELOG_URL="$(grep -Eo 'https://github.com/[^ )]+/compare/[^ )]+' generated-release-notes-body.md | tail -n 1 || true)"
 
-          cat > release-notes.md <<EOF
+          # Only include highlights for this exact tag. Treat Markdown as data
+          # and link both the summary and the guide to the tagged documentation.
+          version="${TAG_NAME#v}"
+          summary="docs/RELEASE_${version//./_}.md"
+          {
+            if [[ -f "$summary" ]]; then
+              cat "$summary"
+              printf '\n'
+            fi
+            cat docs/UPGRADE.md
+          } | sed -E -e 's/^#/##/' -e "s/^   release=vX\.Y\.Z$/   release=${TAG_NAME}/" \
+            -e "s|\]\(([A-Za-z0-9_]+\.md)|](${DOCS_BASE_URL}/docs/\1|g" > release-notes.md
+
+          cat >> release-notes.md <<EOF
+
           ## Install And Artifacts
 
           ### Main InboxBridge bundle
@@ -233,7 +255,8 @@ jobs:
           Install and upgrade documentation:
 
           - [Project overview and quick start](${DOCS_BASE_URL}/README.md)
-          - [Upgrade an existing installation](${DOCS_BASE_URL}/docs/SETUP.md#upgrade-an-existing-installation)
+          - [Upgrade guide](${DOCS_BASE_URL}/docs/UPGRADE.md)
+          - [Detailed installation upgrade steps](${DOCS_BASE_URL}/docs/SETUP.md#upgrade-an-existing-installation)
           - [Full setup guide](${DOCS_BASE_URL}/docs/SETUP.md)
           - [OAuth provider setup](${DOCS_BASE_URL}/docs/OAUTH_SETUP.md)
           - [Trust the local CA / HTTPS setup](${DOCS_BASE_URL}/docs/TRUST_LOCAL_CA.md)
@@ -410,7 +433,7 @@ jobs:
           FIREFOX_AMO_API_SECRET: ${{ secrets.FIREFOX_AMO_API_SECRET }}
         run: |
           set -euo pipefail
-          npx --yes web-ext@10.8.0 sign \
+          npx --yes web-ext@10.10.0 sign \
             --source-dir browser-extensions/firefox/dist/firefox \
             --artifacts-dir browser-extensions/firefox/dist/amo-signed \
             --api-key "${FIREFOX_AMO_API_KEY}" \

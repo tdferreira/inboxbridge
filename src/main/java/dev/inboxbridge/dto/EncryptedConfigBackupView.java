@@ -9,5 +9,7 @@ public record EncryptedConfigBackupView(
         String encryptedKey,
         String nonce,
         String ciphertext,
-        String warning) {
+        String warning,
+        String format,
+        String encapsulation) {
 }

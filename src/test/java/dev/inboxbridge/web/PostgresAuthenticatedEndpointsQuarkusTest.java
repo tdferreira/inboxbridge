@@ -743,7 +743,7 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
         BrowserSession userSession = loginBrowser(managedUser.username(), managedUser.password());
         BrowserSession adminSession = loginBrowserAsAdmin();
         long auditCountBefore = configBackupExportAuditRepository.count();
-        String publicKeyPem = publicKeyPem();
+        String publicKeyPem = publicKeyPem("ML-KEM-768");
 
         given()
                 .cookie(SESSION_COOKIE, userSession.sessionToken())
@@ -785,6 +785,17 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
                 .statusCode(200)
                 .body("reauthenticationSatisfied", equalTo(true));
 
+        String rsaKey = publicKeyPem("RSA");
+        given()
+                .cookie(SESSION_COOKIE, adminSession.sessionToken())
+                .cookie(CSRF_COOKIE, adminSession.csrfToken())
+                .header(CSRF_HEADER, adminSession.csrfToken())
+                .contentType("application/json")
+                .body(Map.of("publicKeyPem", rsaKey, "riskAcknowledged", true))
+                .when().post("/api/admin/config-backups/encrypted-secrets")
+                .then().statusCode(400).body("message", containsString("ML-KEM-768"));
+        assertEquals(auditCountBefore + 1, configBackupExportAuditRepository.count());
+
         given()
                 .cookie(SESSION_COOKIE, adminSession.sessionToken())
                 .cookie(CSRF_COOKIE, adminSession.csrfToken())
@@ -796,14 +807,29 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
                 .when().post("/api/admin/config-backups/encrypted-secrets")
                 .then()
                 .statusCode(200)
-                .body("algorithm", equalTo("RSA-OAEP-SHA256 + AES-256-GCM"))
+                .body("format", equalTo("inboxbridge-encrypted-config-backup-v2"))
+                .body("algorithm", equalTo("ML-KEM-768 + AES-256-GCM"))
                 .body("publicKeyFingerprint", notNullValue())
-                .body("encryptedKey", notNullValue())
+                .body("encapsulation", notNullValue())
+                .body("encryptedKey", org.hamcrest.Matchers.nullValue())
                 .body("nonce", notNullValue())
                 .body("ciphertext", notNullValue())
                 .body("warning", containsString("Anyone who decrypts the file can access configured mailboxes"));
 
         assertEquals(auditCountBefore + 2, configBackupExportAuditRepository.count());
+
+        given()
+                .cookie(SESSION_COOKIE, adminSession.sessionToken())
+                .cookie(CSRF_COOKIE, adminSession.csrfToken())
+                .header(CSRF_HEADER, adminSession.csrfToken())
+                .contentType("application/json")
+                .body(Map.of("publicKeyPem", rsaKey, "riskAcknowledged", true,
+                        "keyAlgorithm", "RSA-OAEP-SHA256"))
+                .when().post("/api/admin/config-backups/encrypted-secrets")
+                .then().statusCode(200)
+                .body("algorithm", equalTo("RSA-OAEP-SHA256 + AES-256-GCM"))
+                .body("encryptedKey", notNullValue());
+        assertEquals(auditCountBefore + 3, configBackupExportAuditRepository.count());
     }
 
     @Test
@@ -1094,9 +1120,11 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
         }
     }
 
-    private String publicKeyPem() throws Exception {
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
+    private String publicKeyPem(String algorithm) throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance(algorithm);
+        if ("RSA".equals(algorithm)) {
+            generator.initialize(3072);
+        }
         String encoded = Base64.getMimeEncoder(64, "\n".getBytes(java.nio.charset.StandardCharsets.UTF_8))
                 .encodeToString(generator.generateKeyPair().getPublic().getEncoded());
         return "-----BEGIN PUBLIC KEY-----\n" + encoded + "\n-----END PUBLIC KEY-----";

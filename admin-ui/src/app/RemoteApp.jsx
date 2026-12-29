@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import TlsWarning from '@/shared/components/TlsWarning'
 import Banner from '@/shared/components/Banner'
 import ButtonLink from '@/shared/components/ButtonLink'
 import DeviceLocationPrompt from '@/shared/components/DeviceLocationPrompt'
@@ -689,6 +690,7 @@ function RemoteApp({ timingOverrides = null }) {
             options={selectableLanguages}
           />
           <h1>{t('remote.heading')}</h1>
+          <TlsWarning t={t} />
           <p className="remote-copy">{t('remote.authCopy')}</p>
           <form className="stack-form" onSubmit={handleLogin}>
             <label>
@@ -753,6 +755,7 @@ function RemoteApp({ timingOverrides = null }) {
     return (
       <div className="remote-shell">
         <main className="remote-panel">
+          <TlsWarning t={t} />
           {shouldShowInstallPromptCard ? (
             <div ref={installPromptCardRef}>
               <InstallPromptCard
@@ -826,6 +829,7 @@ function RemoteApp({ timingOverrides = null }) {
   return (
     <div className="remote-shell">
       <main className="remote-panel">
+        <TlsWarning t={t} />
         {shouldShowInstallPromptCard ? (
           <div ref={installPromptCardRef}>
             <InstallPromptCard

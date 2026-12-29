@@ -1,6 +1,6 @@
 services:
   cert-init:
-    image: alpine:3.24.4
+    image: alpine:3.25.1
     container_name: inboxbridge-cert-init
     volumes:
       - ./certs:/certs
@@ -11,11 +11,17 @@ services:
     restart: "no"
 
   inboxbridge:
+    pull_policy: build
     build:
       context: .
       dockerfile: Dockerfile
       network: host
     container_name: inboxbridge
+    # Keep destructive development settings out of deployed databases.
+    environment:
+      QUARKUS_HIBERNATE_ORM_SCHEMA_MANAGEMENT_STRATEGY: validate
+      QUARKUS_FLYWAY_CLEAN_DISABLED: "true"
+      QUARKUS_FLYWAY_CLEAN_AT_START: "false"
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     depends_on:
@@ -30,6 +36,7 @@ services:
     restart: unless-stopped
 
   inboxbridge-admin:
+    pull_policy: build
     build:
       context: .
       dockerfile: admin-ui/Dockerfile
@@ -50,25 +57,79 @@ services:
       - ./certs/frontend:/etc/inboxbridge/certs:ro
     restart: unless-stopped
 
-  postgres:
+  postgres-export:
     image: postgres:16.16
-    container_name: inboxbridge-postgres
+    network_mode: none
     depends_on:
       cert-init:
         condition: service_completed_successfully
     environment:
+      INBOXBRIDGE_REQUIRE_EXISTING_DATABASE: ${INBOXBRIDGE_REQUIRE_EXISTING_DATABASE:-1}
+    volumes:
+      - type: volume
+        source: postgres_data
+        target: /original
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: postgres18_data
+        target: /upgrade
+        volume:
+          nocopy: true
+      - ./certs/database-state:/var/lib/inboxbridge-state
+      - ./certs/postgres:/etc/inboxbridge/certs:ro
+      - ./docker:/opt/bridge:ro
+    entrypoint: [bash, /opt/bridge/postgres-upgrade.sh, prepare]
+
+  postgres-restore:
+    image: postgres:18.7
+    network_mode: none
+    depends_on:
+      postgres-export:
+        condition: service_completed_successfully
+    volumes:
+      - type: volume
+        source: postgres18_data
+        target: /var/lib/postgresql
+        volume:
+          nocopy: true
+      - ./certs/database-state:/var/lib/inboxbridge-state
+      - ./docker:/opt/bridge:ro
+    entrypoint: [bash, /opt/bridge/postgres-upgrade.sh, finish]
+
+  postgres:
+    image: postgres:18.7
+    stop_grace_period: 2m
+    container_name: inboxbridge-postgres
+    depends_on:
+      cert-init:
+        condition: service_completed_successfully
+      postgres-restore:
+        condition: service_completed_successfully
+    environment:
+      PGDATA: /var/lib/postgresql/18/docker
+      INBOXBRIDGE_POSTGRES18_AUTOMATIC: "1"
+      # Released environments predate this setting and must already have data.
+      INBOXBRIDGE_REQUIRE_EXISTING_DATABASE: ${INBOXBRIDGE_REQUIRE_EXISTING_DATABASE:-1}
+      INBOXBRIDGE_POSTGRES18_VOLUME: ${INBOXBRIDGE_POSTGRES18_VOLUME:-}
       POSTGRES_DB: inboxbridge
       POSTGRES_USER: inboxbridge
       POSTGRES_PASSWORD: inboxbridge
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - type: volume
+        source: postgres18_data
+        target: /var/lib/postgresql
+        volume:
+          nocopy: true
       - ./certs/postgres:/etc/inboxbridge/certs:ro
+      - ./certs/database-state:/var/lib/inboxbridge-state
       - ./docker:/opt/inboxbridge/docker:ro
     entrypoint:
       - /bin/bash
       - /opt/inboxbridge/docker/postgres-entrypoint.sh
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U inboxbridge -d inboxbridge"]
+      test: ["CMD", "bash", "/opt/inboxbridge/docker/postgres-healthcheck.sh"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -76,3 +137,4 @@ services:
 
 volumes:
   postgres_data:
+  postgres18_data:

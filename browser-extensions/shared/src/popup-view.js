@@ -38,7 +38,10 @@ export function deriveStatusView(serverUrl, status, { now = Date.now(), translat
     attentionCount: errorSources.length
       ? translate(errorSources.length === 1 ? 'popup.sourceCount' : 'popup.sourceCountPlural', { count: errorSources.length })
       : '',
-    connectionCopy: translate('popup.connectedTo', { userLabel, host }),
+    connectionCopy: [
+      translate('popup.connectedTo', { userLabel, host }),
+      status.classicalTls ? translate('popup.classicalTls') : ''
+    ].filter(Boolean).join(' '),
     errorSources,
     healthy: !errorSources.length,
     metrics: {

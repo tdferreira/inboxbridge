@@ -30,6 +30,184 @@ Dependabot provides update visibility, but cannot express this dynamic policy.
 Its proposals still need lifecycle/security review and checks for image strings
 embedded in test code.
 
+## Compatibility follow-up, 2026-12-28
+
+The earlier audit below covers the dependency refresh. This follow-up checked
+the eleven open Dependabot proposals, project manifests, the lockfile,
+the existing Maven resolution report and upstream releases. No additional
+stable update was identified for the 11 direct frontend packages, npm,
+web-ext, the nine pinned Actions, the independently versioned Maven libraries
+and plugins, or the selected Java, Maven, Node, Nginx, Alpine and test image
+lines. Gitleaks 8.30.1 and Semgrep 1.190.0 remain the scanner pins.
+The available report lists 326 resolved Maven coordinates and the lockfile
+has 171 package entries. Docker access was unavailable for a fresh full
+transitive version comparison, advisory scan, image inspection or runtime
+tests. The earlier results do not validate the new code.
+
+Run the Build workflow manually for a current registry comparison. Its
+`Report available dependency updates` step checks the resolved Maven graph
+(including test libraries), declared plugins and npm lockfile with indirect
+dependencies. It creates a temporary POM from the resolved artifacts so that
+unused members of the Quarkus BOM stay out of the report. The reporting
+[plugin](https://mvnrepository.com/artifact/org.codehaus.mojo/versions-maven-plugin/2.26.0)
+has transitive advisory matches and runs only on the hosted runner with
+read-only permissions. Review proposed upgrades against the platform and
+security policy above. Registry results alone cannot establish compatibility.
+
+| Component | Current | Newer upstream release | Decision |
+| --- | --- | --- | --- |
+| PostgreSQL | 18.7 | [19.0](https://www.postgresql.org/support/versioning/) | Isolated evaluation only |
+| Quarkus | 3.40.2.1 LTS | [4.0.2.1](https://quarkus.io/blog/quarkus-4-0-2-1-released/) | Retain patched LTS platform |
+| pgJDBC | 42.7.14 | [42.7.15](https://github.com/pgjdbc/pgjdbc/releases/tag/REL42.7.15) | Prioritize a patched platform, independently of the server major |
+| Flyway | 12.0.0 | [13.15.0](https://github.com/flyway/flyway/releases/tag/flyway-13.15.0) | Keep engine and database module aligned with Quarkus |
+| Hibernate ORM | 7.4.17.Final | [7.4.18.Final](https://hibernate.org/orm/releases/7.4/) | Track through Quarkus |
+| OpenTelemetry API | 1.62.0 | [1.67.0](https://github.com/advisories/GHSA-ccrj-gw8r-854m) | Fix for the outstanding advisory below |
+| Mockito | 5.21.0 | [5.25.0](https://github.com/mockito/mockito/releases/tag/v5.25.0) | Test-only, managed by Quarkus |
+
+The previous OSV result is incomplete. pgJDBC 42.7.15 fixes multiple issues,
+including [TLS option handling](https://github.com/pgjdbc/pgjdbc/security/advisories/GHSA-3mrw-838h-x9j9),
+[catalog lookup](https://github.com/pgjdbc/pgjdbc/security/advisories/GHSA-j75g-99q3-vr5c)
+and [request recovery](https://github.com/pgjdbc/pgjdbc/security/advisories/GHSA-cww3-qmc2-mjmr).
+The shipped JDBC URL explicitly sets `sslmode=verify-full`. No default simple
+query mode, application use of `setBinaryStream` or service-file override was
+found. Review operator overrides and untrusted roles with schema creation
+rights. This review does not clear all driver findings. Verify the actual
+packaged driver after the next BOM update.
+
+### PostgreSQL 18 qualification
+
+[18.7](https://www.postgresql.org/support/security/18/) is the bundled default.
+The official Debian images for 16.16 and 18.7 supply the isolated transfer
+workers. The [upgrade](SETUP.md#postgresql-16-to-18) preserves the 16 volume.
+Run [the Compose rehearsal](../dev/README.md#postgresql-18-compose-upgrade)
+alongside the release checks. It verifies the actual JDBC ServerHello,
+hybrid preference and classical fallback. The build also tests Flyway
+against all released schema versions before publication.
+
+### PostgreSQL 19 decision
+
+Keep 18.7. PostgreSQL supports the 18 line through 2030-11-14.
+[Flyway's compatibility matrix](https://documentation.red-gate.com/flyway/getting-started-with-flyway/system-requirements/supported-databases-and-versions)
+lists PostgreSQL through 18. Compatibility of the deployed engine with 19
+remains unverified. PostgreSQL 19's [default TLS groups](https://www.postgresql.org/docs/19/runtime-config-connection.html#GUC-SSL-GROUPS)
+are X25519 and P-256. A server upgrade alone will not enable hybrid database TLS.
+
+Before changing the default:
+
+1. Run the existing 16 and 18 suites and [the isolated 19 rehearsal](../dev/README.md#postgresql-18-and-19-rehearsals).
+   Check Flyway validation, Hibernate startup, authenticated endpoints, IDLE
+   scheduling, secret rotation, deduplication and post-restore writes.
+2. Test the packaged app with a new volume mounted at `/var/lib/postgresql`.
+   [Official images since 18](https://github.com/docker-library/docs/blob/master/postgres/README.md)
+   use a version-specific data directory. Keep TLS material outside PGDATA. Verify persistence
+   after recreation, JDBC hostname checks, hybrid negotiation with an explicit
+   supported group policy and classical fallback. Never attach the 16 or 18 data
+   directory to 19.
+3. Rehearse a [logical restore or pg_upgrade](https://www.postgresql.org/docs/19/upgrading.html)
+   on isolated copies, including roles and grants, collation/index checks,
+   sequence state, full row counts and encrypted records with the matching keys.
+   Keep external delivery disabled throughout. Verify a restore to 18 as well.
+4. Before an approved cutover, pause writes and polling, take a final verified
+   backup and retain the original cluster. Roll back before accepting new
+   writes or reconcile them first. Resuming a stale cluster can repeat imports.
+
+## Audit dated 2026-12-28
+
+The GitHub CLI listed eleven open Dependabot PRs. Their proposed changes
+were reviewed together. Ten are included or superseded by compatible updates.
+PR #128 proposes a major framework migration. InboxBridge stays on the
+[patched Quarkus 3.40 LTS line](https://quarkus.io/blog/quarkus-3-40-2-1-released/)
+for CVE-2026-121840 and CVE-2026-121844. This keeps the managed platform
+aligned and avoids mixing a Quarkus 4 migration into the security update.
+
+| PR | Dependency | Proposed | Selected |
+| --- | --- | --- | --- |
+| #124 | Testing Library jest-dom | 8.0.0 | 8.0.0 |
+| #127 | GreenMail JUnit 5 | 2.1.16 | 2.1.19 |
+| #128 | Quarkus BOM and plugin | 4.0.1 | 3.40.2.1 LTS |
+| #129 | Vite | 8.4.0 | 8.4.6 |
+| #130 | Recharts | 3.11.3 | 3.11.3 |
+| #131 | Vitest V8 coverage | 5.1.2 | 5.1.2 with matching Vitest |
+| #132 | React Router DOM | 7.18.7 | 7.18.8 |
+| #133 | actions/setup-node | 7.2.0 | 7.2.0, pinned commit |
+| #134 | Nginx Alpine | 1.31.11 | 1.31.11 across all frontend builds |
+| #135 | es-toolkit | 1.54.0 | 1.54.0 via Recharts |
+| #136 | actions/upload-pages-artifact | 5.0.1 | 5.0.1, pinned commit |
+
+The single open Dependabot alert concerned [es-toolkit](https://github.com/advisories/GHSA-mc5p-3gj7-h877).
+The lockfile is above the 1.53.1 fix. Also reviewed the [Nginx security
+advisories](https://nginx.org/en/security_advisories.html) for the selected patch.
+The frontend uses Node 26.15.1 LTS, npm 12.2.3, jsdom 31.3.0 and React plugin
+6.4.0. Firefox signing uses web-ext 10.10.0. The backend uses Maven 3.10.3,
+Surefire and Failsafe 3.7.0 and org.json 20261213. PostgreSQL stays on the
+16.16 patch with the existing data layout. Bootstrap uses Alpine 3.25.1.
+OpenBao 2.7.4 and Vault Community 2.2.3 are test-only containers. The source
+scanner uses Semgrep 1.190.0.
+
+### Temurin and transport
+
+The [Temurin November security update](https://adoptium.net/news/2026/11/temurin-november-2026-cspu-java4shell)
+fixes CVE-2026-114938. Both Linux amd64 and arm64 Maven and JRE images reported
+25.0.5.1+2. The Base64 intrinsic workaround is retired. The build and runtime
+manifests are pinned by digest. Their publication dates (December 17 and 21)
+precede the [Adoptium build infrastructure announcement](https://github.com/adoptium/adoptium.net/pull/1606).
+This timing alone cannot establish provenance. Recheck upstream guidance
+before updating the pins. CI requests signature verification and checks
+the installed version before invoking Maven. Both smoke modes verify the JRE.
+
+[JSSE](https://www.oracle.com/java/technologies/javase/25-0-5-relnotes.html)
+and [Nginx with OpenSSL 3.5](https://blog.nginx.org/blog/pqc-nginx) prefer
+X25519MLKEM768 with compatible peers. The TLS smoke check verified the CA,
+hostname and TLS 1.3 group for Nginx and Quarkus, a hybrid-only connection,
+classical X25519 fallback, a classical-first offer to Nginx and TLS 1.2
+compatibility at the edge. Synthetic GreenMail IMAPS delivery negotiated
+X25519MLKEM768 by default and X25519 in a separate classical-only run.
+Untrusted certificates remained rejected on credential-bearing connections.
+
+[PostgreSQL 16](https://www.postgresql.org/docs/16/runtime-config-connection.html#GUC-SSL-ECDH-CURVE)
+uses a single ECDH curve. The local database negotiated TLS 1.3 with P-256.
+The setup generator and example use `sslmode=verify-full` with the public CA.
+Existing overrides and external reverse proxies remain operator-controlled.
+Default certificate authentication remains RSA. Local secret storage stays
+AES-256-GCM. New encrypted exports default to ML-KEM-768 and AES-256-GCM.
+See [backup recovery](SETUP.md#configuration-backups) for the RSA opt-in.
+
+### Compatibility and residual findings
+
+- A clean build passed 827 backend tests and 34 packaged API tests. Frontend
+  validation passed 695 tests with V8 coverage, the production build, peer
+  checks, the 81 Chromium and 11 Firefox tests and public-site generation.
+  Four recovery tests passed. Java-generated ML-KEM and RSA test exports
+  also decrypted successfully in the offline Node tool. Both release image
+  modes and the isolated development deployment passed runtime checks.
+- npm reported no audit findings or outdated direct dependencies. OSV returned
+  one advisory across 326 resolved Maven coordinates.
+  [OpenTelemetry API 1.62.0](https://github.com/advisories/GHSA-ccrj-gw8r-854m)
+  can spend excessive CPU parsing W3C tracestate. The fix is in 1.67.0.
+  There is no Quarkus OpenTelemetry extension or explicit trace extraction
+  in this application. Retain the BOM and revisit with the next LTS patch.
+- Trivy 0.77.0 found no HIGH or CRITICAL matches in the rebuilt local release
+  images after upgrading Ubuntu login/passwd and the Nginx Alpine packages.
+  Bootstrap upgrades BusyBox alongside OpenSSL. Repeat scans after rebuilds
+  and for each published architecture.
+- The upstream PostgreSQL 16.16 image still has HIGH and CRITICAL matches.
+  Critical ones include libxml2 (CVE-2026-6653, no Debian fix reported) and
+  Go TLS inside gosu (CVE-2025-68121). The application does not send XML to
+  PostgreSQL for parsing. The entrypoint uses gosu to drop privileges and
+  PostgreSQL handles database TLS. Keep the database private and refresh
+  upstream patches. No database or volume migration was attempted.
+- Build-only Maven and Node images still report OS, bundled Go and npm
+  findings. Test-only OpenBao and Vault images retain BusyBox, go-jose and
+  Snowflake driver findings. The tests exercise transit encryption with
+  ephemeral data. They do not configure JWT authentication or Snowflake.
+  These matches are outside the shipped application images.
+- Semgrep ran 421 rules on 647 files. Eleven warnings cover five forwarded
+  host uses, five unauthenticated mail capability probe operations and the
+  JCA RSA-OAEP transformation for legacy exports. See the [security
+  review](SECURITY_REVIEW.md#scan-scope-and-triage) for applicability.
+  Semgrep reported a shell parser warning for `docker/cert-init.sh`. Shell
+  syntax, certificate isolation and repeated startup passed separately.
+
 ## Audit dated 2026-11-18
 
 The nine open Dependabot PRs were reviewed together. The working tree includes

@@ -17,6 +17,9 @@ Optional but useful:
 
 ## Minimum Local Bootstrap
 
+These steps are for a new installation only. For an existing installation,
+keep the original configuration and [follow the upgrade steps](#upgrade-an-existing-installation).
+
 1. Copy the example environment file.
 2. Generate an encryption key.
 3. Start Docker Compose.
@@ -36,7 +39,8 @@ into `SECURITY_TOKEN_ENCRYPTION_KEY`.
 The minimum local bootstrap values are:
 
 ```dotenv
-JDBC_URL=jdbc:postgresql://postgres:5432/inboxbridge
+INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=auto
+JDBC_URL=jdbc:postgresql://postgres:5432/inboxbridge?sslmode=verify-full&sslrootcert=/etc/inboxbridge/certs/ca.crt
 JDBC_USERNAME=inboxbridge
 JDBC_PASSWORD=inboxbridge
 PUBLIC_HOSTNAME=localhost
@@ -45,6 +49,23 @@ SECRET_PROVIDER_MODE=LOCAL
 SECURITY_TOKEN_ENCRYPTION_KEY=<base64-32-byte-key>
 SECURITY_TOKEN_ENCRYPTION_KEY_ID=v1
 ```
+
+If you set `JDBC_URL` in an existing installation, check that it uses
+`sslmode=verify-full` with the correct CA file and a hostname on the database
+certificate. An explicit URL overrides the default and is never rewritten.
+The bundled PostgreSQL server rejects unencrypted TCP connections, including
+loopback, on fresh installs, upgrades and restarts. Remove any `sslmode=disable`
+override before updating. Local maintenance commands still use Unix sockets.
+
+InboxBridge prefers hybrid X25519MLKEM768 key exchange in TLS 1.3, retaining
+verified classical TLS for peers without hybrid support. Keep the Temurin and
+OpenSSL named group defaults. If you terminate HTTPS at an external reverse
+proxy, configure hybrid TLS there too. Existing CA and leaf certificates
+continue to authenticate endpoints with RSA. No CA rotation is required.
+PostgreSQL 18 prefers X25519MLKEM768 with the bundled client. If the
+old template set `JDBC_URL=jdbc:postgresql://postgres:5432/inboxbridge`,
+use the current example URL to require hostname and CA verification.
+See [TLS connection warnings](#tls-connection-warnings) for browser and proxy behavior.
 
 When you later rotate the local encryption key, move the previous key into
 `SECURITY_TOKEN_ENCRYPTION_LEGACY_KEYS` as a comma-separated
@@ -136,14 +157,25 @@ OAuth secrets, while `.env` contains the key material needed to decrypt them.
 A database-only backup is therefore not sufficient for recovery. Keep both
 backup files encrypted and outside the InboxBridge host when practical.
 
-Create a backup while the stack is running:
+For an upgrade, stop both application services first so the dump includes the
+last committed writes. Keep PostgreSQL running until the backup finishes.
+Use a fresh private directory for each backup and copy it off the host.
+Keep external transit keys, access policies and legacy keys available too.
+A UI configuration export cannot restore import history or the whole database.
+
+Create the backup from the original deployment directory:
 
 ```bash
-mkdir -p backups
+set -eu
 umask 077
-docker compose exec -T postgres pg_dump --format=custom -U inboxbridge inboxbridge > backups/inboxbridge-before-upgrade.dump
-tar -czf backups/inboxbridge-config-before-upgrade.tar.gz .env certs
-sha256sum backups/inboxbridge-before-upgrade.dump backups/inboxbridge-config-before-upgrade.tar.gz > backups/inboxbridge-before-upgrade.sha256
+docker compose stop inboxbridge-admin inboxbridge
+mkdir -p backups
+backup=$(mktemp -d backups/before-upgrade.XXXXXXXX)
+docker compose exec -T postgres pg_dump --format=custom -U inboxbridge inboxbridge > "$backup/database.dump"
+docker compose exec -T postgres pg_restore --list < "$backup/database.dump" > "$backup/contents.txt"
+tar -czf "$backup/config.tar.gz" .env certs
+(cd "$backup" && sha256sum database.dump config.tar.gz > checksums && sha256sum -c checksums)
+echo "$backup"
 ```
 
 If the PostgreSQL volume or database has been deleted, recover it from a
@@ -153,26 +185,51 @@ required legacy keys, encrypted mailbox credentials and OAuth tokens cannot be
 recovered.
 
 ```bash
-tar -xzf backups/inboxbridge-config-before-upgrade.tar.gz
-docker compose up -d postgres
-docker compose exec postgres pg_isready -U inboxbridge -d inboxbridge
-docker compose exec -T postgres pg_restore --exit-on-error --no-owner -U inboxbridge -d inboxbridge < backups/inboxbridge-before-upgrade.dump
-docker compose up --build -d
+# Example for recovery to a confirmed empty, separate PostgreSQL 16 volume.
+# Set backup to the saved directory path first.
+(cd "$backup" && sha256sum -c checksums)
+tar -xzf "$backup/config.tar.gz"
+# A logical restore has a new system identifier. Preserve the old binding
+# in the backup and set the extracted copy aside on the recovery host only.
+if [ -d certs/database-state ]; then
+  mv certs/database-state "$(mktemp -d ./restored-state.XXXXXXXX)/"
+fi
+export COMPOSE_FILE=docker-compose.yml:docker/compose.postgres16.yaml
+INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=0 docker compose up -d --wait postgres
+docker compose exec -T postgres pg_restore --single-transaction --exit-on-error --no-owner -U inboxbridge -d inboxbridge < "$backup/database.dump"
+docker compose down
+unset COMPOSE_FILE
+# Start the standard migration from the restored 16 volume.
+INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=1 docker compose up --build -d
 ```
 
-The restore commands assume PostgreSQL is a new, empty database after the
-volume loss. If a database still exists, stop the stack and get help before
-overwriting it; restoring an older dump over a newer live schema can discard
-data. After recovery, confirm the expected InboxBridge version, users, source
+These commands assume a separate Linux or macOS recovery project, no other overrides and a new, empty PostgreSQL 16 volume. For a backup taken
+after the 18 cutover use a separate matching PostgreSQL 18 recovery server.
+Preserve the cutover settings with that backup. If a database still exists,
+stop the stack and investigate before overwriting it. Restoring an older dump
+over a newer live schema can discard data. After recovery, confirm the expected InboxBridge version, users, source
 accounts, and recent import history before allowing normal polling to resume.
 
 ## Upgrade An Existing Installation
+
+Read the [upgrade checklist and PostgreSQL version guidance](UPGRADE.md)
+before scheduling downtime. The release notes include this same checklist.
 
 Every GitHub Release includes the versioned InboxBridge bundle, a SHA-256
 checksum, and a direct link to this exact version of the guide. Upgrade in the
 same deployment directory so Docker Compose keeps using the existing
 PostgreSQL volume. Do not use `docker compose down -v`: that removes the data
-volume rather than upgrading it.
+volume rather than upgrading it. Keep the original Compose project name,
+including any custom `-p` or `COMPOSE_PROJECT_NAME`. The standard stack
+[upgrades the bundled 16 database to 18](#postgresql-16-to-18) automatically.
+Read the storage requirements below before stopping the old stack.
+Never change just the image tag.
+
+After installing the new files, the standard source deployment supports
+`docker compose down && docker compose up -d` with no extra upgrade flags.
+Compose rebuilds the two applications from those files. These commands do
+not download a release. For prebuilt images, select the matching new backend
+and frontend tags or digests and keep using the image override.
 
 1. Record the version shown on the current InboxBridge sign-in screen or in Preferences and download the newer release bundle plus its `.sha256` file from [GitHub Releases](https://github.com/tdferreira/inboxbridge/releases).
 2. Create and verify the paired database/configuration backup described in [Back Up And Recover Your Deployment](#back-up-and-recover-your-deployment).
@@ -187,7 +244,7 @@ volume rather than upgrading it.
 
    ```bash
    unzip -o inboxbridge-vX.Y.Z.zip
-   docker compose up --build -d
+   docker compose up -d
    ```
 
 5. Open the admin UI and confirm that its displayed version is `X.Y.Z`. Docker Compose starts PostgreSQL first and InboxBridge applies its database migrations during startup; do not restore an older database schema over a successful newer migration. If the version does not change, confirm that the browser is not using a cached page and inspect `docker compose ps` / `docker compose logs inboxbridge inboxbridge-admin`.
@@ -195,6 +252,133 @@ volume rather than upgrading it.
 Browser extensions are separate release artifacts. Upgrade an installed
 extension from its browser store when available, or follow the extension
 installation documentation in the release notes for manual installation.
+
+**If startup reports missing or mismatched data, stop.** Check the original
+project name, Docker context, volume, configuration and certificates. Never
+delete volumes, remove identity files or disable checks to fix an upgrade.
+
+- Released configurations without `INBOXBRIDGE_REQUIRE_EXISTING_DATABASE`
+  default to `1`. A missing volume stops startup even if certificates are
+  missing. Keep the original `.env` and encryption keys.
+- The new installation template selects `auto`. Empty storage is accepted
+  only if there is no previous CA signal or database identity. After setup
+  you can set `1` for additional protection if moving the deployment.
+  The 16 recovery override accepts `0` only for deliberate recovery.
+  It cannot override a binding or initialize PostgreSQL 18.
+- Existing clusters must have an InboxBridge user, Flyway history and import
+  table. The first healthy startup records the PostgreSQL system identifier
+  under `certs/database-state/`. Preserve this directory when rotating TLS
+  certificates. Later starts reject a different identifier. Verify the volume
+  on the first upgrade from a release without a recorded identifier.
+
+An identifier cannot distinguish physical copies of one cluster or prove
+that a snapshot contains the latest writes. Replacing both the configuration
+and storage can look like a new installation. Test an off-host restore before
+upgrading and retain the original installation until you verify the result.
+
+## PostgreSQL 16 to 18
+
+See [why PostgreSQL 18](UPGRADE.md#why-postgresql-18) for the support dates
+and how hybrid TLS applies to the database connection.
+
+Standard Compose migrates a stopped stock 16 cluster from `postgres_data`
+(read-only, root or nested `pgdata`) to `postgres18_data` on first startup.
+A network-isolated worker exports a private copy. The restore runs as a
+single transaction. The target must match every public table's row count
+and row digests, sequence state and role password verifier. The application
+then applies pending schema migrations. Both volumes must remain available.
+Keep backups off-host and plan for downtime and extra disk space. Confirm
+you have the original volume and check user and import counts beforehand.
+
+After `docker compose down && docker compose up -d`, inspect the result
+before resuming polling or accepting writes.
+
+```bash
+docker compose ps -a
+docker compose logs postgres-export postgres-restore
+docker compose exec -T postgres psql -U inboxbridge -d inboxbridge -c \
+  'SELECT version(), (SELECT count(*) FROM app_user), (SELECT count(*) FROM imported_message)'
+```
+
+Check recent imports, mailbox settings, encryption keys and logins. A missing
+active destination, partial copy, changed original or identity mismatch
+blocks startup. Stop and retain both volumes, including any partial data.
+Check free space, logs and original project identity. Never discard an
+unverified target to retry automatically. Keep writes frozen while recovering.
+If needed, use the 16 override below to inspect the intact original before any
+new writes. A later retry after returning to 16 requires a new verified copy.
+
+Custom databases, additional roles, external tablespaces, bind mounts,
+replicas and external PostgreSQL require a separate administrator-led plan.
+
+### Optional manual transfer to an external volume
+
+To defer automatic migration on a confirmed original installation, select
+`COMPOSE_FILE=docker-compose.yml:docker/compose.postgres16.yaml` in the
+deployment environment on Linux or macOS before starting the new release.
+Preserve existing application overrides and put the 16 file last. Start
+the application on 16 once to record its identity, then follow these steps
+only if you want to manage a separate external volume.
+
+1. Rehearse on isolated copies first. Confirm Docker Compose supports
+   [volume replacement](https://docs.docker.com/reference/compose-file/merge/#replace-value).
+   Allow space for the original, a temporary physical copy, a logical dump,
+   the destination and working space. Stop all writers. Make the paired
+   backup above, copy it off-host and test restoring it. Do not rely on an
+   archive listing or a checksum alone.
+2. While the original database is still running, record its actual volume
+   name. Check that the name belongs to this deployment. Keep the original
+   project directory and encryption configuration. Disable automatic stack
+   updates and ensure the old server stays offline throughout the move.
+
+   ```bash
+   old_volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$(docker compose ps -q postgres)")
+   echo "$old_volume"
+   docker compose exec -T postgres psql -U inboxbridge -d inboxbridge -c \
+     'SELECT version(), (SELECT count(*) FROM app_user), (SELECT count(*) FROM imported_message)'
+   docker compose down --timeout 120
+   bash scripts/upgrade-postgres18.sh --copy-stopped-volume "$old_volume"
+   ```
+
+3. Wait for success. The helper works from a read-only source mount, runs
+   both workers without networking and restores in one transaction on a new
+   volume. It compares all public table counts and row digests, sequence
+   values and the stored role password verifier. A partial target cannot pass
+   the startup check. Failed copies may contain sensitive data. Secure them
+   and investigate before retrying. Each retry creates another destination.
+4. Only after verification, save the printed `INBOXBRIDGE_POSTGRES18_VOLUME`
+   setting in your deployment's `.env`. Also set
+   `COMPOSE_FILE=docker-compose.yml:docker/compose.postgres18.yaml` on Linux
+   or macOS. Remove the 16 override. Keep existing application overrides and append
+   the PostgreSQL file last. Explicit `-f` arguments override this list, so
+   include the same file last in those commands. Keep the new settings for
+   future releases. The selected volume is external and must already exist.
+5. Keep polling and other delivery paths disabled during validation. Set
+   `POLL_ENABLED=false` and check for persisted polling overrides. Isolate
+   outbound mail access if necessary. Start PostgreSQL alone and compare
+   counts with the source inventory before admitting any clients.
+
+   ```bash
+   docker compose up -d --wait postgres
+   docker compose exec -T postgres psql -U inboxbridge -d inboxbridge -c \
+     'SELECT version(), (SELECT count(*) FROM app_user), (SELECT count(*) FROM imported_message)'
+   docker compose up -d --build
+   ```
+
+6. Verify existing logins, mailbox settings, decryption, migration history,
+   import checkpoints and recent runs. Recreate the containers once and check
+   persistence again. Resume polling only after acceptance. Take a new paired
+   backup and retain the original volume and pre-upgrade backup.
+
+**Rollback before accepting writes** requires a deliberate release of the 18
+binding. Stop the new stack without deleting volumes. Preserve
+`certs/database-state/16` and move only `certs/database-state/18`, if present,
+to a secure rollback archive outside the state directory. Select the 16 override above
+and remove any explicit 18 override and external volume setting. Start the same application
+release on 16 in its original project with
+`INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=1`. After new writes or mail delivery,
+freeze both sides and reconcile changes first. Returning to a stale database
+can lose new records or repeat deliveries. Never prune the rollback volume.
 
 ## Secret Rotation Safety
 
@@ -363,12 +547,46 @@ Use the encrypted secret tier only for controlled recovery storage. It requires:
 - an authenticated admin browser session
 - fresh passkey or password reauthentication through the existing secret-management step-up flow
 - explicit acknowledgement that the export grants mailbox access to anyone who can decrypt it
-- an operator-owned RSA public key in PEM format
+- an operator-owned ML-KEM-768 public key in X.509 SubjectPublicKeyInfo PEM format
 
-The server encrypts the full snapshot to that public key with
-`RSA-OAEP-SHA256 + AES-256-GCM`, returns the encrypted payload directly, and
-does not store the secret-bearing export server-side. InboxBridge audit-logs the
-export metadata and public-key fingerprint only.
+On a trusted offline machine with OpenSSL 3.5 or later, generate a fresh key
+pair in a private directory. Use new file names to avoid replacing an existing
+recovery key.
+
+```bash
+umask 077
+openssl genpkey -algorithm ML-KEM-768 -out backup-key.pem
+openssl pkey -in backup-key.pem -pubout -out backup-public.pem
+```
+
+Keep `backup-key.pem` offline and separate from the backup. Send only the
+contents of `backup-public.pem` as `publicKeyPem`, with `riskAcknowledged`
+set to `true`, in the authenticated JSON POST to
+`/api/admin/config-backups/encrypted-secrets`. Omit `keyAlgorithm` or set it
+to `ML-KEM-768`. Save the entire response as `backup.json`. The server
+returns a version 2 ML-KEM-768 and AES-256-GCM envelope. It stores only audit
+metadata including the public-key fingerprint.
+
+**Existing RSA clients** must now set `"keyAlgorithm": "RSA-OAEP-SHA256"`
+explicitly and supply an RSA key of at least 3072 bits for new version 1
+exports. These use classical key wrapping. Previously exported RSA backups
+remain readable.
+
+Recover either format offline with Node 26 LTS, using a new output file on
+a protected volume. The recovery script verifies the recipient and authenticates
+the entire backup before creating the file with owner-only permissions.
+Run it as an unprivileged user on Linux or macOS in a private offline
+directory containing the backup and a temporary copy of the key. Use plain
+filenames in that directory. The CLI rejects paths and symbolic links and
+requires support for `O_NOFOLLOW`. Keep the original key separate and remove
+the temporary copy after recovery.
+
+```bash
+node /path/to/inboxbridge/scripts/backup/decrypt-config-backup.mjs backup.json backup-key.pem recovered.json
+```
+
+The recovered JSON contains the configuration in plaintext. Recovery does
+not import it into a running instance or change your database encryption key.
 
 Treat the decrypted file like mailbox credentials. Store it offline, restrict
 access tightly, and rotate mailbox passwords or OAuth grants if it is exposed.
@@ -635,3 +853,25 @@ before persistence. Invalid legacy per-source values are isolated so they cannot
 abort another user's scheduler batch. State snapshots are read in short
 transactions that finish before mailbox I/O. Accelerated protocol timing uses
 a test-only execution seam, never a production configuration bypass.
+
+## TLS connection warnings
+
+The web app, InboxBridge Go and extension popup warn when the HTTPS endpoint
+reports classical key exchange. The connection is still encrypted. Someone
+who records the traffic could potentially decrypt it later if the classical
+key exchange becomes breakable. Update the browser and OS, then check whether
+a corporate proxy or your HTTPS terminator supports hybrid TLS 1.3. Keep
+certificate and hostname verification enabled.
+
+The bundled Nginx endpoint reports the negotiated group category in the
+`X-InboxBridge-Key-Exchange` response header. You can inspect it on an API
+response in the browser's network panel. No warning does not prove hybrid TLS.
+The indicator covers a single HTTPS hop. It says nothing about mail servers,
+database connections or certificate signature algorithms.
+
+If a proxy terminates public TLS, remove any upstream copy of the header.
+Set it from the public connection's negotiated key exchange only. Use
+`classical` for known classical exchanges, `hybrid` for hybrid ML-KEM and
+omit the header if unknown. Never echo a client-supplied value or cache
+another client's result. The HTTP-only frontend behind a proxy emits no
+indicator itself. A TLS pass-through proxy needs no changes.

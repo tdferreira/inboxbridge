@@ -1,3 +1,4 @@
+import { observeApiTls } from '@/lib/tlsStatus'
 import { normalizeLocale, translate } from '@/lib/i18n'
 import { formatDate } from '@/lib/formatters'
 
@@ -52,7 +53,7 @@ export function installSecureApiFetch() {
     return
   }
   const baseFetch = window.fetch.bind(window)
-  window.fetch = (input, init = {}) => {
+  window.fetch = async (input, init = {}) => {
     const method = init.method || 'GET'
     const headers = new Headers(init.headers || {})
     if (isSameOriginUrl(input) && isUnsafeMethod(method) && !headers.has(APP_CSRF_HEADER)) {
@@ -61,11 +62,13 @@ export function installSecureApiFetch() {
         headers.set(APP_CSRF_HEADER, csrfToken)
       }
     }
-    return baseFetch(input, {
+    const response = await baseFetch(input, {
       credentials: 'same-origin',
       ...init,
       headers
     })
+    observeApiTls(response)
+    return response
   }
   secureFetchInstalled = true
 }

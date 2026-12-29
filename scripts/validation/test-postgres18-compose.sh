@@ -1,0 +1,280 @@
+#!/usr/bin/env bash
+# Exercise the shipped default on disposable data only. No operator Compose
+# files, environment files, ports, container names or volumes are reused.
+set -Eeuo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+mode=${1:-full}
+case "$mode" in
+  full)
+    : "${BACKEND_IMAGE:?Set the local test backend image}"
+    : "${FRONTEND_IMAGE:?Set the local test frontend image}"
+    : "${LEGACY_DUMP:?Provide the synthetic V45 dump from PostgresUpgradeTest}"
+    [[ -s $LEGACY_DUMP ]] || exit 1 ;;
+  --database-only) ;;
+  *) exit 2 ;;
+esac
+umask 077
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/inboxbridge-transition.XXXXXXXX")
+if [[ $mode == full ]]; then cp "$LEGACY_DUMP" "$scratch/fixture.dump"; fi
+cp -R "$root/docker" "$scratch/docker"
+cd "$scratch"
+unset COMPOSE_FILE COMPOSE_ENV_FILES INBOXBRIDGE_REQUIRE_EXISTING_DATABASE INBOXBRIDGE_POSTGRES18_VOLUME
+export COMPOSE_PROJECT_NAME="bridge-rehearsal-$(openssl rand -hex 12)"
+project=$COMPOSE_PROJECT_NAME
+cleanup_project() {
+  [[ $PWD == "$scratch" || $PWD == "$scratch/fresh" ]] || return 1
+  if [[ -f docker-compose.yml && ( $COMPOSE_PROJECT_NAME == "$project" || $COMPOSE_PROJECT_NAME == "$project-fresh" ) ]]; then
+    docker compose down --volumes --remove-orphans >/dev/null 2>&1 || true
+    if [[ -d certs ]]; then
+      docker run --rm --network none --mount "type=bind,source=$PWD/certs,target=/certs" \
+        alpine:3.25.1 sh -c 'rm -rf /certs/*' || true
+    fi
+  fi
+}
+cleanup() {
+  cleanup_project
+  cd "$root"
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+report_failure() {
+  echo "Disposable Compose rehearsal failed at line $1" >&2
+  docker compose logs --tail 40 postgres-export postgres-restore postgres >&2 || true
+}
+trap 'report_failure "$LINENO"' ERR
+write_settings() {
+cat > .env <<ENV
+PUBLIC_HOSTNAME=localhost
+PUBLIC_BIND_ADDRESS=127.0.0.1
+POLL_ENABLED=false
+SECURITY_TOKEN_ENCRYPTION_KEY=$(openssl rand -base64 32)
+ENV
+}
+write_settings
+# The older release has the historical mount and no database identity file.
+export LEGACY_PGDATA=/var/lib/postgresql/data
+if [[ $mode == --database-only ]]; then
+  # Cover the second historical layout and let plain down stop a live server.
+  LEGACY_PGDATA+=/pgdata
+  # Create disposable mounts before Docker takes ownership of the fixture.
+  mkdir -p certs/probe-{state,target,empty}
+  chmod 711 certs/probe-target  # postgres must traverse the private mount root.
+fi
+cat > docker-compose.yml <<'YAML'
+services:
+  postgres:
+    image: postgres:16.16
+    environment:
+      PGDATA: ${LEGACY_PGDATA}
+      POSTGRES_USER: inboxbridge
+      POSTGRES_PASSWORD: inboxbridge
+      POSTGRES_DB: inboxbridge
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, inboxbridge]
+      interval: 2s
+      retries: 30
+volumes:
+  postgres_data:
+YAML
+sql() {
+  docker compose exec -T postgres psql -XAtq -v ON_ERROR_STOP=1 -U inboxbridge -d inboxbridge "$@"
+}
+check_transport() {
+  docker compose exec -T postgres sh -s < "$root/scripts/security/test-postgres-tls.sh"
+}
+source_digest() {
+  docker volume inspect "${project}_postgres_data" >/dev/null
+  docker run --rm --network none --mount "type=volume,source=${project}_postgres_data,target=/original,readonly,volume-nocopy" \
+    postgres:16.16 bash -euo pipefail -c 'cd /original; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum'
+}
+docker compose up -d --wait postgres
+if [[ $mode == full ]]; then
+  docker compose exec -T postgres pg_restore --single-transaction --exit-on-error --no-owner \
+    -U inboxbridge -d inboxbridge < fixture.dump
+else
+  sql <<'SQL'
+CREATE TABLE app_user (id bigserial PRIMARY KEY, username text);
+INSERT INTO app_user (username) VALUES ('fixture');
+CREATE TABLE imported_message (id bigserial PRIMARY KEY);
+INSERT INTO imported_message DEFAULT VALUES;
+CREATE TABLE flyway_schema_history (version text, success boolean);
+INSERT INTO flyway_schema_history VALUES ('45', true);
+SQL
+fi
+[[ $(sql -c 'SELECT max(version::int) FROM flyway_schema_history') == 45 ]] || exit 1
+sql <<'SQL'
+CREATE TABLE transition_probe (id bigserial PRIMARY KEY, payload bytea);
+INSERT INTO transition_probe (payload) VALUES (decode('000102ff','hex'));
+SQL
+old_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
+if [[ $mode == full ]]; then
+  # Hash a consistent stopped cluster for the byte-for-byte comparison.
+  docker compose stop postgres
+  before=$(source_digest)
+fi
+
+# Assemble the release file in this directory before invoking plain
+# Compose. Use the actual packaged images and keep the test network private.
+prepare_deployment() {
+cp "$root/docker-compose.yml" base.yml
+docker compose -f base.yml config --format json > deployment.json
+python3 - "$mode" <<'PY'
+import json, os, sys
+from pathlib import Path
+config = json.loads(Path('deployment.json').read_text())
+for service in config['services'].values():
+    service.pop('container_name', None)
+for name, image in [('inboxbridge', 'BACKEND_IMAGE'), ('inboxbridge-admin', 'FRONTEND_IMAGE')]:
+    if sys.argv[1] == '--database-only':
+        del config['services'][name]
+        continue
+    app = config['services'][name]
+    app.pop('build')
+    app.pop('ports', None)
+    app['image'] = os.environ[image]
+    app['pull_policy'] = 'never'
+# Only synthetic sessions are traced. Check the server's selected key share
+# before making any other connections to this backend.
+if sys.argv[1] == 'full':
+    config['services']['inboxbridge']['environment']['JAVA_TOOL_OPTIONS'] = '-Djavax.net.debug=ssl:handshake'
+Path('docker-compose.yml').write_text(json.dumps(config))
+PY
+}
+prepare_deployment
+docker compose down && docker compose up -d
+if [[ $mode == --database-only ]]; then
+  for attempt in {1..60}; do
+    if [[ $(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q postgres)") == healthy ]]; then break; fi
+    sleep 2
+  done
+  check_transport
+  test "$(sql -c 'SELECT username FROM app_user')" = fixture
+  test "$(sql -c 'SELECT count(*) FROM imported_message')" = 1
+  test "$(sql -c "SELECT encode(payload,'hex') FROM transition_probe")" = 000102ff
+  test "$(sql -c "SELECT current_setting('server_version_num')::int / 10000")" = 18
+  docker volume inspect "${project}_postgres_data" >/dev/null
+  retained_id=$(docker run --rm --network none \
+    --mount "type=volume,source=${project}_postgres_data,target=/original,readonly,volume-nocopy" \
+    postgres:16.16 pg_controldata /original/pgdata | awk -F ': *' '/^Database system identifier:/ {print $2}')
+  test -n "$old_id"
+  test "$retained_id" = "$old_id"
+  echo 'Plain down stopped the running nested cluster. The original identity and test records survived.'
+
+  # Repeat only the offline workers with disposable mounts. Never start the
+  # runtime or its healthcheck, and present an empty volume after restore.
+  docker compose down
+  # Replace entire mount definitions. Compose run -v can retain volume.nocopy
+  # on a replacement bind mount, which Docker rejects.
+  python3 - <<'PY'
+import json
+from pathlib import Path
+config = json.loads(Path('docker-compose.yml').read_text())
+for name in ('postgres-export', 'postgres-restore'):
+    for mount in config['services'][name]['volumes']:
+        if mount['target'] == '/var/lib/inboxbridge-state':
+            mount['source'] = str(Path.cwd() / 'certs/probe-state')
+        elif mount['source'] == 'postgres18_data':
+            target = mount['target']
+            mount.clear()
+            mount.update(type='bind', target=target, source=str(Path.cwd() / 'certs/probe-target'))
+Path('probe.json').write_text(json.dumps(config))
+PY
+  docker compose -f probe.json run --rm --no-deps postgres-export
+  docker compose -f probe.json run --rm --no-deps postgres-restore
+  if docker compose -f probe.json run --rm --no-deps -v "$PWD/certs/probe-empty:/upgrade" \
+      postgres-export > probe.log 2>&1; then
+    echo 'Replayed the source after losing the target before its first healthcheck' >&2
+    exit 1
+  fi
+  grep -q 'missing target' probe.log
+  echo 'Missing verified target blocked before the first PostgreSQL 18 healthcheck.'
+  exit 0
+fi
+verify() {
+  local expected=$1
+  for attempt in {1..90}; do
+    if [[ $(sql -c "SELECT max(version::int) FROM flyway_schema_history WHERE success") -ge 75 ]] &&
+       [[ $(sql -c "SELECT count(*) FROM pg_stat_ssl WHERE ssl AND version='TLSv1.3'") -gt 0 ]]; then
+      break
+    fi
+    sleep 2
+  done
+  [[ $(sql -c 'SHOW server_version_num') == 18???? ]] || exit 1
+  [[ $(sql -c "SELECT max(version::int) FROM flyway_schema_history WHERE success") -ge 75 ]] || exit 1
+  [[ $(sql -c "SELECT count(*) FROM pg_stat_ssl WHERE ssl AND version='TLSv1.3'") -gt 0 ]] || exit 1
+  [[ $(sql -c "SELECT count(*) FROM app_user WHERE username='admin' AND user_handle='legacy-handle' AND password_hash='synthetic-hash'") == 1 ]] || exit 1
+  [[ $(sql -c "SELECT count(*) FROM imported_message WHERE source_message_key='uid-1' AND destination_identity_key='destination' AND gmail_message_id='message'") == 1 ]] || exit 1
+  [[ $(sql -c "SELECT string_agg(encode(payload,'hex'), ',' ORDER BY id) FROM transition_probe") == "$expected" ]] || exit 1
+  [[ $(source_digest) == "$before" ]] || exit 1
+  docker compose logs --no-color --no-log-prefix inboxbridge | python3 "$root/scripts/validation/check-jdbc-handshake.py"
+  check_transport
+  docker compose exec -T postgres sh -s < "$root/scripts/security/test-post-quantum.sh"
+  docker compose exec -T postgres bash -euo pipefail -c '
+    printf "GET /api/health/summary HTTP/1.1\r\nHost: inboxbridge-admin\r\nConnection: close\r\n\r\n" |
+      timeout 15 openssl s_client -connect inboxbridge-admin:8443 -servername inboxbridge-admin \
+        -CAfile /etc/inboxbridge/certs/ca.crt -verify_return_error -verify_hostname inboxbridge-admin -quiet |
+      grep "^HTTP/1.1 200 " >/dev/null'
+}
+verify 000102ff
+new_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
+[[ -n $new_id && $new_id != "$old_id" ]] || exit 1
+[[ $(sql -c "INSERT INTO transition_probe(payload) VALUES (decode('abcd','hex')) RETURNING id") == 2 ]] || exit 1
+docker compose down && docker compose up -d
+verify 000102ff,abcd
+[[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') == "$new_id" ]] || exit 1
+docker compose down
+
+# Simulate a missing target by selecting a different, empty volume. Never
+# delete the migrated cluster to induce a failure.
+python3 - <<'PY'
+from pathlib import Path
+import json
+config = json.loads(Path('docker-compose.yml').read_text())
+config['volumes']['postgres18_data']['name'] += '_missing'
+Path('missing.json').write_text(json.dumps(config))
+PY
+if docker compose -f missing.json up -d; then
+  echo 'Missing 18 target was silently replaced' >&2
+  exit 1
+fi
+docker compose -f missing.json logs postgres-export | grep -q 'missing target'
+docker compose -f missing.json down
+docker volume rm "${project}_postgres18_data_missing" >/dev/null
+[[ $(source_digest) == "$before" ]] || exit 1
+echo 'PostgreSQL 16 to 18 plain Compose upgrade, JDBC hybrid TLS, restart, original volume and missing target checks passed.'
+
+# Exercise initialization separately. Reuse the same images, never the source
+# project, keys, certificates, volumes or database identity.
+(
+  mkdir fresh
+  cd fresh
+  export COMPOSE_PROJECT_NAME="$project-fresh"
+  trap cleanup_project EXIT
+  cp -R "$root/docker" docker
+  write_settings
+  echo 'INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=auto' >> .env
+  prepare_deployment
+  # Recreate the database before the backend ever gets to run Flyway.
+  docker compose up -d --wait postgres
+  fresh_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
+  docker compose exec -T postgres test -s /var/lib/inboxbridge-state/18.bootstrap
+  docker compose down
+  docker compose up -d
+  for attempt in {1..90}; do
+    if [[ $(sql -c 'SELECT count(*) FROM app_user' 2>/dev/null) == 1 ]]; then break; fi
+    sleep 2
+  done
+  [[ $(sql -c 'SHOW server_version_num') == 18???? ]] || exit 1
+  initial=$(sql -c "SELECT user_handle FROM app_user WHERE username='admin'")
+  [[ -n $initial ]] || exit 1
+  [[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') == "$fresh_id" ]] || exit 1
+  docker compose exec -T postgres bash /opt/inboxbridge/docker/postgres-healthcheck.sh
+  docker compose exec -T postgres test ! -e /var/lib/inboxbridge-state/18.bootstrap
+  check_transport
+  docker compose down && docker compose up -d
+  check_transport
+  [[ $(sql -c "SELECT user_handle FROM app_user WHERE username='admin'") == "$initial" ]] || exit 1
+  echo 'Fresh 18 installation and restart retained the original account.'
+)

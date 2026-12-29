@@ -13,6 +13,10 @@ This workspace groups the browser-extension targets for InboxBridge.
 The Chromium and Firefox guides also include the commands for building an
 unpacked extension and creating its distributable package.
 
+The popup warns about classical key exchange when the HTTPS endpoint reports
+it on the status response. This does not change mailbox health, notification
+permissions or polling. See [TLS warnings](../docs/SETUP.md#tls-connection-warnings).
+
 ## Layout
 
 ```text

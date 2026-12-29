@@ -90,10 +90,15 @@ mvn -q -Dit.test='*QuarkusIT' verify
 This also runs all packaged-runtime smoke tests with the H2 build profile.
 Docker must be available for the PostgreSQL, OpenBao, and Vault test containers.
 Run backend builds sequentially because they share `target/quarkus-app`.
-The container-only `./scripts/dev backend` path also sets the temporary
-Java4Shell mitigation, `JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics`. Preserve
-that option in other Java invocations until patched Temurin Linux images
-are available; see [the dependency audit](docs/DEPENDENCIES.md).
+Use Eclipse Temurin 25.0.5.1+2 or a later patched Java 25. CI and release
+smoke tests check the installed version. After recreating the development
+stack, run `./scripts/dev security-post-quantum` to exercise verified TLS and
+classical compatibility, including the key exchange response header. For
+PostgreSQL qualification run `./scripts/dev test-postgres18` or
+`./scripts/dev test-postgres19` separately
+from the default PostgreSQL 16 suite. See [the dependency audit](docs/DEPENDENCIES.md).
+The 18 default also requires the [direct Compose upgrade rehearsal](dev/README.md#postgresql-18-compose-upgrade)
+and the release image migration and rollback checks to pass.
 
 Frontend:
 
@@ -103,7 +108,7 @@ npm test -- --run
 npm run build
 ```
 
-Use current Node 26 LTS (26.13.1 or newer on that line). `npm run test:coverage` runs the
+Use current Node 26 LTS (26.15.1 or newer on that line). `npm run test:coverage` runs the
 same full frontend suite with V8 coverage enabled.
 
 Complete repository validation also includes the browser extensions and public site:
@@ -112,6 +117,7 @@ Complete repository validation also includes the browser extensions and public s
 npm --prefix browser-extensions/chromium test
 npm --prefix browser-extensions/firefox test
 node site/test-config-generator.mjs
+node --test scripts/backup/decrypt-config-backup.test.mjs
 ```
 
 End-to-end local stack:
@@ -129,7 +135,7 @@ Recent Compose/Bake versions may require explicit permission for this repository
 ```bash
 docker compose build --print inboxbridge inboxbridge-admin > /tmp/inboxbridge-bake.json
 docker buildx bake -f /tmp/inboxbridge-bake.json --allow=network.host --pull --load
-docker compose up -d --force-recreate --no-deps inboxbridge inboxbridge-admin
+docker compose up -d --no-build --force-recreate --no-deps inboxbridge inboxbridge-admin
 ```
 
 The final command assumes PostgreSQL and certificate initialization are already

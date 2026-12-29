@@ -2,9 +2,16 @@
 set -eu
 umask 077
 
-apk add --no-cache openssl >/dev/null
+apk add --no-cache --upgrade busybox busybox-binsh ssl_client openssl >/dev/null
 
 mkdir -p /certs
+
+# A reused CA usually means an upgrade. Tell the DB container to reject a
+# missing volume even when Compose silently created a new project namespace.
+if [ -f /certs/ca.crt ]; then
+  mkdir -p /certs/postgres
+  touch /certs/postgres/.require-existing-database
+fi
 
 PUBLIC_HOSTNAME="${PUBLIC_HOSTNAME:-localhost}"
 PUBLIC_PORT="${PUBLIC_PORT:-3000}"

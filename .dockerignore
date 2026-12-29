@@ -1,2 +1,9 @@
 admin-ui/node_modules
 admin-ui/dist
+.env
+.env.*
+certs
+backups
+.backups
+.dev-local
+.git

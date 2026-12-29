@@ -1,6 +1,7 @@
 #!/bin/sh
 # Verify the existing HTTP proxy deployment contract with disposable data only.
 set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 : "${BACKEND_IMAGE:?Set BACKEND_IMAGE}"
 : "${FRONTEND_IMAGE:?Set FRONTEND_IMAGE}"
 task_tmp=$(mktemp -d "${TMPDIR:-/tmp}/inboxbridge-proxy-smoke.XXXXXX")
@@ -66,8 +67,8 @@ if docker run --rm --network none -e PUBLIC_HOSTNAME=inboxbridge.example.test \
   echo 'Frontend silently downgraded to HTTP without an explicit TLS_ENABLED=false.' >&2; exit 1
 fi
 compose up -d
-compose exec -T inboxbridge java -XX:+PrintFlagsFinal -version > "$task_tmp/java-flags.txt" 2>&1
-grep -Eq 'bool[[:space:]]+UseBASE64Intrinsics[[:space:]]+=[[:space:]]+false' "$task_tmp/java-flags.txt"
+compose exec -T inboxbridge java -version > "$task_tmp/java-version.txt" 2>&1
+python3 "$root/scripts/security/check-java-runtime.py" < "$task_tmp/java-version.txt"
 address=$(compose port frontend 8080)
 ready=false
 for attempt in $(seq 1 90); do
@@ -92,7 +93,12 @@ for name in ('content-security-policy:','strict-transport-security:','x-content-
  assert name in headers, name
 PY
 test "$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' -H 'Host: wrong.example.test' "http://$address/")" = 421
-status=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' -H 'Host: inboxbridge.example.test' "http://$address/api/auth/me")
+status=$(curl --noproxy '*' -s -o /dev/null -D "$task_tmp/api-headers" \
+  -H 'X-InboxBridge-Key-Exchange: classical' -w '%{http_code}' -H 'Host: inboxbridge.example.test' "http://$address/api/auth/me")
+if grep -qi '^X-InboxBridge-Key-Exchange:' "$task_tmp/api-headers"; then
+  echo 'HTTP proxy claimed to know the public TLS exchange.' >&2
+  exit 1
+fi
 case "$status" in 401|403) ;; *) echo 'Proxy exposed an authenticated route.' >&2; exit 1;; esac
 for service in inboxbridge frontend; do
   test "$(compose exec -T "$service" id -u)" != 0

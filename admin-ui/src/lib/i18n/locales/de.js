@@ -1,4 +1,5 @@
 const dictionary = {
+  "security.classicalTls": "Diese Verbindung ist verschlüsselt, aber der Schlüsselaustausch bietet keinen Post-Quanten-Schutz. Aufgezeichneter Datenverkehr könnte später entschlüsselt werden. Aktualisieren Sie Ihren Browser oder prüfen Sie den TLS-Proxy.",
   "pollingStats.idleRunsHelp": "IDLE-Läufe zählen Postfachbenachrichtigungen. Erfolgreiche Erneuerungen sind keine Importläufe. Verbindungsabgleiche werden separat gezählt. Ältere Versionen zählten Erneuerungen und Abgleiche als IDLE.",
   "pollingStats.catchUpRuns": "Abgleich nach Verbindung",
   "idleSettings.safetyIntervalHelp": "Nur ohne erfolgreiche Erneuerung oder Synchronisierung in diesem Zeitraum abfragen. Höchstens 24 Stunden und länger als Erneuerungsintervall plus Antwortfrist. Unabhängig vom normalen Abruf.",

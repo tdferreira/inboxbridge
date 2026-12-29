@@ -72,7 +72,7 @@ Gmail API destinations now support optional per-source folder-to-label mappings 
 
 IMAP sources now have an explicit spam/junk strategy. InboxBridge detects likely spam and junk folder names when folder lists are loaded, pre-fills editable multi-value source spam/junk folders in the admin UI, and stores `IGNORE`, `IMPORT_NORMAL`, or `IMPORT_AND_ROUTE` per source. `IMPORT_AND_ROUTE` adds every configured spam/junk source folder to the fetch list; Gmail destinations receive the `SPAM` system label instead of `INBOX`, while IMAP destinations append those messages to the configured destination spam/junk folder. Env-managed sources can use `MAIL_ACCOUNT_<n>__SPAM_JUNK_STRATEGY` and comma-separated `MAIL_ACCOUNT_<n>__SPAM_JUNK_SOURCE_FOLDERS`; the older singular `MAIL_ACCOUNT_<n>__SPAM_JUNK_SOURCE_FOLDER` remains a one-folder alias.
 
-Admin configuration backups are two-tiered. `/api/admin/config-backups/safe` returns a redacted JSON snapshot and audit-logs the export. `/api/admin/config-backups/encrypted-secrets` is admin-only, requires the existing fresh sensitive-action reauthentication window, requires explicit risk acknowledgement, encrypts the full secret-bearing snapshot to an operator-provided RSA public key using RSA-OAEP-SHA256 plus AES-256-GCM, never stores the export server-side, and audit-logs only metadata including the public key fingerprint. The response warning must continue to state that anyone who decrypts the file can access configured mailboxes.
+Admin configuration backups are two-tiered. `/api/admin/config-backups/safe` returns a redacted JSON snapshot and audit-logs the export. `/api/admin/config-backups/encrypted-secrets` is admin-only, requires the existing fresh sensitive-action reauthentication window, requires explicit risk acknowledgement, encrypts the full secret-bearing snapshot to an operator-provided ML-KEM-768 public key using the v2 AES-256-GCM envelope by default (explicit RSA-OAEP-SHA256 with at least 3072 bits selects legacy v1), never stores the export server-side, and audit-logs only metadata including the public key fingerprint. The response warning must continue to state that anyone who decrypts the file can access configured mailboxes.
 
 The source-account dialog's Gmail label pickers should use `/api/app/destination-config/gmail-labels` when the active destination is Gmail API, while retaining `INBOX` and `SPAM` as offline fallback options. This is intentionally a picker over Gmail label IDs, because Gmail API imports require label IDs rather than display names for user labels. Folder-label mapping rows should autocomplete source folders from the same detected-folder list used by the source folder pillbox whenever that list is available.
 The backend service layout is now less flat than before: the extracted
@@ -153,9 +153,9 @@ The backend polling path is now split more intentionally too: `PollingService` s
 ## Technical stack
 
 - Java 25
-- Quarkus 3.40.1.2 (LTS)
+- Quarkus 3.40.2.1 (LTS)
 - React 19 + Vite 8
-- PostgreSQL 16
+- PostgreSQL 18
 - Flyway
 - Hibernate ORM Panache
 - Angus Mail
@@ -295,7 +295,7 @@ System polling behavior:
 - the frontend package set is intentionally kept on current stable major versions, including React 19, Vite 8, Vitest 5, jsdom 31, and Recharts 3.x
 - the 2026-10-25 dependency refresh incorporates or supersedes all 17 open Dependabot proposals. Quarkus moves directly to 3.40.1.1 LTS rather than the older proposed 3.39 line; Maven Compiler, Surefire/Failsafe, GreenMail, WebAuthn, ALTCHA, JSON, all frontend direct dependencies, and transitive frontend packages are refreshed to current stable releases. Platform-managed backend dependencies remain aligned through the Quarkus BOM. The Maven builder now tracks `maven:3.10-eclipse-temurin-25` to match the Java 25 runtime, Nginx is `1.31.8-alpine`, and build/release workflows use `actions/setup-java@v6`.
 - jsdom 31 requires Node `^22.22.2 || ^24.15.0 || >=26.0.0`; the admin package declares that engine constraint, and Docker/CI now use Node 26 LTS images. ALTCHA 2.1 exposes challenge expiry as `Number`; the response DTO preserves that signed numeric value, with regression coverage for serialized challenge verification, replay rejection, expiry tampering, and the browser's PBKDF2 counter encoding. Remote SSE tests wait explicitly for their event stream before sending events to avoid the races observed in Dependabot CI.
-- the frontend Docker build, tooling containers and GitHub Actions workflows use Node 26 LTS (26.13.1 as of 2026-11-18)
+- the frontend Docker build, tooling containers and GitHub Actions workflows use Node 26 LTS (26.15.1 as of 2026-12-28)
 - admin-ui test commands now run through `admin-ui/scripts/run-vitest.mjs`, which adds `--no-webstorage` only when the local runtime is Node 25+ so Node's built-in Web Storage does not override jsdom's browser-like storage during Vitest runs; Docker and CI now run Node 26 LTS with that flag, and the workaround should be revisited when the Node 25 + Vitest/jsdom interaction is resolved upstream
 - the normal `cd admin-ui && npm run test:run` frontend suite now uses forked Vitest workers with a default `50%` worker cap instead of forcing one worker, while CI and coverage runs stay single-worker to remain more memory-stable on stricter environments
 - the admin-ui Docker image installs the committed frontend lockfile with `npm ci`, excludes host `node_modules` and `dist` output from the build context, and no longer runs the full Vitest suite by default during `docker compose up --build`; CI remains the authoritative always-on frontend test path, while the Dockerfile keeps an opt-in `RUN_TESTS=true` build argument for explicit in-image validation because the full suite can hang after printing successful output inside container builds
@@ -1605,3 +1605,95 @@ after required CI, CodeQL and protected maintainer approval succeed. The signed
 tag triggers the existing Release workflow, which rebuilds/tests the exact tag,
 checks both ingress modes, publishes amd64/arm64 images, and attaches bundles,
 checksums and extension packages before finalizing the immutable release.
+
+## Release 0.8.6 preparation
+
+PR #137 prepares backend and admin UI 0.8.6. Chromium and Firefox move to
+0.2.2 together because the shared popup now reports classical TLS. Keep each
+package and manifest aligned. The release workflow renders the matching
+version summary (for example [0.8.6](docs/RELEASE_0_8_6.md)) followed by the
+[upgrade guide](docs/UPGRADE.md), with links pinned to the release tag.
+Run `python3 scripts/security/test-workflows.py` to preview the rendering
+checks offline. Version preparation does not create a tag or publish assets.
+
+## Dependency and post-quantum defaults (2026-12-28)
+
+The [dependency audit](docs/DEPENDENCIES.md) maps all eleven open Dependabot
+proposals. Ten updates are incorporated or superseded. Quarkus stays on
+patched 3.40.2.1 LTS with its BOM. Node 26.15.1 LTS, Nginx 1.31.11 and
+Temurin 25.0.5.1+2 are the current runtime baselines. Both supported Linux
+architectures now have the fixed JDK. The November Base64 workaround is
+retired. Check actual versions and signature verification when updating CI.
+
+The standard ingress and JSSE clients prefer X25519MLKEM768 in TLS 1.3.
+Keep the classical fallback, hostname checks, required mail TLS and CA trust.
+PostgreSQL 18 prefers X25519MLKEM768 under TLS 1.3. Generated JDBC URLs use
+verify-full. External proxies negotiate their own public TLS. Existing CA
+certificates and local AES-256-GCM storage need no rotation. Encrypted admin
+exports default to ML-KEM-768 v2. RSA v1 requires explicit selection and
+at least 3072 bits. The offline Node recovery tool supports both formats.
+
+Use `./scripts/dev security-post-quantum` after deployment alongside the
+runtime checks. Use clean, sequential Maven verification and rebuild the
+PostgreSQL package after packaged H2 tests. See [setup](docs/SETUP.md#configuration-backups)
+for recovery, compatibility and key management.
+
+### TLS warnings and PostgreSQL qualification (2026-12-28)
+
+The bundled HTTPS edge reports the negotiated key exchange category using
+`X-InboxBridge-Key-Exchange`. Keep TLS 1.2 fallback limited to ECDHE with AEAD.
+The web app, Go and Chromium/Firefox popups warn on confirmed classical
+exchange. External terminators must replace or remove the header. It makes
+no claim about a mail provider or PostgreSQL. Recheck both image smoke modes.
+
+PostgreSQL 18.7 is the deployment baseline. Use `./scripts/dev test-postgres19`
+for isolated 19.0 tests including a synthetic 16-to-19 logical restore. This
+path awaits runtime verification. See [the review](docs/DEPENDENCIES.md#postgresql-19-decision)
+for upgrade criteria and outstanding pgJDBC 42.7.14 advisories. Earlier
+successful validation predates this warning and restore test.
+
+### Preserve database state across releases (2026-12-28)
+
+Keep [the upgrade guide](docs/UPGRADE.md) current with the default database
+version, migration status and rationale. The release workflow includes it
+in the ZIP and embeds it above the artifact list in GitHub release notes,
+substituting the release tag and linking to that tag's documentation.
+Keep the detailed backup, migration and rollback procedures in docs/SETUP.md.
+
+Preserve the historical PostgreSQL 16 volume as a read-only source. Startup detects root and nested layouts, rejects ambiguous
+or partial clusters and stages TLS material outside PGDATA. Plain Compose
+down/up rebuilds the installed source release. Old settings require existing
+storage by default. Only the new template selects auto bootstrap. Check CA
+reuse and preserve the separate system identifiers in `certs/database-state/`.
+Existing databases must contain InboxBridge tables and users. Production
+Compose enforces Hibernate validation and disables Flyway cleaning.
+Keep V1–V75 immutable. CI rehearses all ten distinct schemas from the 14
+release tags through v0.8.5. Pass the synthetic V45 dump into the Compose
+release check for real application startup, repeated down/up and rollback.
+The standard Compose upgrade uses the verified [16-to-18 migration](docs/SETUP.md#postgresql-16-to-18).
+Keep both `postgres_data` and `postgres18_data`. The development equivalents
+are `database` and `database18`. Preserve the explicit 16 rollback override
+and the external-volume 18 override. Both disable automatic migration.
+A 16 health check can bind the source before migration. The automatic restore
+worker must bind the verified 18 identity in shared state before publishing
+the target, even if the first runtime health check never runs.
+A recorded 18 activation blocks implicit rollback. Never use operator data
+in development. Run `./scripts/dev test-postgres18-compose` plus release
+migration and rollback checks. The [candidate CI run](https://github.com/tdferreira/inboxbridge/actions/runs/52393915114)
+tested application startup, repeated down/up, data checks, rejected missing
+storage, JDBC hybrid TLS, classical fallback and fresh installation.
+Recheck the shipped configuration after any changes. Manual Build runs
+also compare resolved Maven and npm dependency versions.
+Keep PQC for database traffic first in the release guide's reasons for 18.
+Keep the PostgreSQL rehearsal flags under `test.inboxbridge.*`. Quarkus
+rejects unknown `inboxbridge.*` settings when the real application starts.
+Keep the runtime HBA guard outside PGDATA on both supported server versions.
+Reject plaintext TCP before including existing rules. The Compose rehearsals
+must check explicit rejection on loopback and the service address, verified
+TLS and socket access on fresh, migrated, restarted and rollback clusters.
+The setup generator includes the same auto bootstrap opt-in as the starter
+template. Fresh 18 installations persist an identity-bound `18.bootstrap`
+marker until the schema and first user exist. Exercise container recreation
+before the first backend start. Existing or migrated clusters must fail
+closed on missing data. The offline recovery CLI accepts plain filenames
+inside a private working directory and refuses symlink inputs.

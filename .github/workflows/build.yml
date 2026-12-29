@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feature/hybrid-tls-dependency-refresh
   pull_request:
   workflow_dispatch:
 
@@ -11,6 +12,18 @@ permissions:
   contents: read
 
 jobs:
+  storage:
+    name: PostgreSQL 16 to 18 storage check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run isolated storage upgrade
+        run: bash scripts/validation/test-postgres18-compose.sh --database-only
+
   build:
     # Keep this exact check name aligned with main's existing protection rules.
     name: .github/workflows/build.yml
@@ -42,25 +55,28 @@ jobs:
         with:
           persist-credentials: false
 
-      # Keep the Java4Shell workaround until Linux Temurin 25.0.5.1 is available.
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25'
+          verify-signature: true
           check-latest: true
           cache: maven
 
-      - name: Disable vulnerable Base64 intrinsic
-        run: echo 'JAVA_TOOL_OPTIONS=-XX:-UseBASE64Intrinsics' >> "$GITHUB_ENV"
+      - name: Verify the Temurin security patch before running Maven
+        run: java -version 2>&1 | python3 scripts/security/check-java-runtime.py
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.13.1'
+          node-version: '26.15.1'
           check-latest: true
           cache: npm
           cache-dependency-path: admin-ui/package-lock.json
+
+      - name: Check offline configuration backup recovery
+        run: node --test scripts/backup/decrypt-config-backup.test.mjs
 
       - name: Update npm
         working-directory: admin-ui
@@ -68,6 +84,9 @@ jobs:
 
       - name: Run backend tests
         run: mvn -q -Dit.test='*QuarkusIT' verify
+
+      - name: Rehearse released database schemas and PostgreSQL restore
+        run: mvn -q -Dtest.inboxbridge.postgres.image=postgres:18.7 -Dtest.inboxbridge.legacyDump="$RUNNER_TEMP/released.dump" -Dtest='Postgres*QuarkusTest,AdminSecretManagementTransitQuarkusTest,PostgresUpgradeTest' test
 
       - name: Check workflow security regressions
         run: python3 scripts/security/test-workflows.py
@@ -113,10 +132,12 @@ jobs:
           BACKEND_IMAGE: inboxbridge-backend:ci
           FRONTEND_IMAGE: inboxbridge-frontend:ci
         run: |
+          python3 scripts/validation/test-postgres-storage.py
           python3 scripts/release/test-images.py
           python3 scripts/release/prepare-images.py "$RUNNER_TEMP/inboxbridge-runtime"
           sh scripts/release/build-images.sh "$RUNNER_TEMP/inboxbridge-runtime"
-          sh scripts/release/smoke-images.sh
+          LEGACY_DUMP="$RUNNER_TEMP/released.dump" sh scripts/release/smoke-images.sh
+          LEGACY_DUMP="$RUNNER_TEMP/released.dump" bash scripts/validation/test-postgres18-compose.sh
           sh scripts/release/smoke-proxy-images.sh
 
       - name: Validate GitHub Pages site generator
@@ -126,3 +147,19 @@ jobs:
         run: |
           npm --prefix browser-extensions/chromium test
           npm --prefix browser-extensions/firefox test
+
+      - name: Report available dependency updates
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/feature/hybrid-tls-dependency-refresh'
+        timeout-minutes: 5
+        run: |
+          python3 scripts/validation/test-resolved-pom.py
+          inventory=$(mktemp -d)
+          mvn -B -ntp -q dependency:list -DoutputFile="$inventory/dependencies.txt"
+          python3 scripts/validation/resolved-pom.py < "$inventory/dependencies.txt" > "$inventory/pom.xml"
+          versions=org.codehaus.mojo:versions-maven-plugin:2.26.0
+          mvn -B -ntp -f "$inventory/pom.xml" "$versions:display-dependency-updates"
+          mvn -B -ntp "$versions:display-plugin-updates"
+          # npm exits 1 for available updates. Require a valid registry report.
+          cd admin-ui
+          npm outdated --all --package-lock-only --json > "$inventory/npm.json" || test "$?" = 1
+          jq -e 'if has("error") then error("npm registry check failed") else . end' "$inventory/npm.json"

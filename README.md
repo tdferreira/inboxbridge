@@ -127,7 +127,8 @@ If you prefer a config-file-only deployment, see
 
 ### 1. Prepare the environment
 
-Copy the example configuration file:
+For a new installation only, copy the example configuration file.
+If upgrading, [keep your existing settings and data](#keeping-data-through-upgrades).
 
 ```bash
 cp .env.example .env
@@ -152,7 +153,8 @@ For a normal first run, these minimum values are already present in
 `.env.example`:
 
 ```dotenv
-JDBC_URL=jdbc:postgresql://postgres:5432/inboxbridge
+INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=auto
+JDBC_URL=jdbc:postgresql://postgres:5432/inboxbridge?sslmode=verify-full&sslrootcert=/etc/inboxbridge/certs/ca.crt
 JDBC_USERNAME=inboxbridge
 JDBC_PASSWORD=inboxbridge
 PUBLIC_HOSTNAME=localhost
@@ -186,6 +188,14 @@ bind the frontend to `127.0.0.1`. After changing the initial admin password, set
 `PUBLIC_BIND_ADDRESS` to an explicit LAN/tailnet address or `0.0.0.0` if remote
 access is required. Existing installations without that variable keep their
 previous network access when upgrading.
+
+The bundled HTTPS frontend, PostgreSQL 18 and Java mail clients prefer hybrid post-quantum
+key exchange (X25519MLKEM768) with compatible TLS 1.3 peers. Older peers can
+still use secure classical TLS. The web app and browser extension warn when
+the HTTPS endpoint reports classical key exchange. See [TLS and external
+proxies](docs/SETUP.md#tls-connection-warnings) for the limits of this check.
+[Encrypted configuration backups](docs/SETUP.md#configuration-backups)
+default to ML-KEM-768 for offline recovery.
 
 ### 3. Sign in
 
@@ -385,6 +395,19 @@ visibility when imports fail.
 
 If a Gmail account is unlinked locally but Google-side revocation fails, the remaining Google grant can be removed manually from `myaccount.google.com` under `Security -> Manage third-party access -> InboxBridge`.
 
+## Keeping data through upgrades
+
+Follow the [upgrade guide](docs/UPGRADE.md) in
+the original Compose project. Back up the database together with its encryption
+keys before updating. Keep the existing volume, `.env` and `certs/`. With the
+new release files in place, use `docker compose down && docker compose up -d`.
+Never add `-v` to an upgrade. If the database check fails, stop and locate the
+original storage before continuing. The standard deployment [migrates PostgreSQL 16 to 18](docs/SETUP.md#postgresql-16-to-18)
+automatically. Allow downtime and extra storage for the verified copy.
+Keep both volumes after the upgrade.
+See [why PostgreSQL 18](docs/UPGRADE.md#why-postgresql-18) for its support
+window and database TLS options.
+
 ## Local TLS Notes
 
 The Docker Compose setup creates a local certificate authority and signs the frontend/backend certificates with it.
@@ -416,10 +439,10 @@ AI assistance was used to help design, implement, refactor, test, and document p
 ## Technology Stack
 
 - Java 25
-- Quarkus 3.40.1.1 LTS
+- Quarkus 3.40.2.1 LTS
 - React 19
 - Vite 8
-- PostgreSQL 16
+- PostgreSQL 18
 - Flyway
 - Docker Compose
 

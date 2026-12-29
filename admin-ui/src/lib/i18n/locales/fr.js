@@ -1,4 +1,5 @@
 const dictionary = {
+  "security.classicalTls": "Cette connexion est chiffrée, mais l’échange de clés ne bénéficie pas de protection post-quantique. Le trafic enregistré pourrait être déchiffré à l’avenir. Mettez à jour votre navigateur ou vérifiez le proxy TLS.",
   "pollingStats.idleRunsHelp": "Les exécutions IDLE comptent les notifications de boîte. Les renouvellements réussis ne sont pas des imports. Les rattrapages sont comptés séparément. Les anciennes versions incluaient renouvellements et rattrapages dans les totaux IDLE.",
   "pollingStats.catchUpRuns": "Rattrapages après connexion",
   "idleSettings.safetyIntervalHelp": "Interroger seulement sans renouvellement ni synchronisation réussis dans ce délai. Maximum 24 heures ; doit dépasser renouvellement plus délai de réponse. Distinct du polling ordinaire.",
