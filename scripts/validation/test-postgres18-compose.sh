@@ -137,7 +137,7 @@ config = json.loads(Path('deployment.json').read_text())
 for service in config['services'].values():
     service.pop('container_name', None)
 for name, image in [('inboxbridge', 'BACKEND_IMAGE'), ('inboxbridge-admin', 'FRONTEND_IMAGE')]:
-    if sys.argv[1] == '--database-only':
+    if sys.argv[1] != 'full':
         del config['services'][name]
         continue
     app = config['services'][name]
