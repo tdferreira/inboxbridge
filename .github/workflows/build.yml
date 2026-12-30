@@ -12,6 +12,31 @@ permissions:
   contents: read
 
 jobs:
+  quick-start:
+    name: Test GitHub Pages quick start
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Check out the runtime scripts matching the pinned v0.8.6 images
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: tdferreira/inboxbridge
+          ref: ee7a4fe9bd7c8adca97177f473a815ab5832b3a9
+          path: quickstart-release
+          sparse-checkout: docker
+          persist-credentials: false
+
+      - name: Package the image-only quick start
+        run: bash scripts/quick-start/package.sh
+
+      - name: Verify the published images with no environment file
+        run: bash scripts/quick-start/test.sh
+
   storage:
     name: PostgreSQL 16 to 18 storage check
     runs-on: ubuntu-latest

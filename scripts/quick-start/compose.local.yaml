@@ -1,0 +1,32 @@
+# Only for the new, loopback-only project in the quick-start archive.
+services:
+  cert-init:
+    container_name: !reset null
+    env_file: !reset []
+    environment:
+      PUBLIC_HOSTNAME: localhost
+      PUBLIC_PORT: '3000'
+  inboxbridge:
+    container_name: !reset null
+    build: !reset null
+    env_file: !reset []
+    image: ghcr.io/tdferreira/inboxbridge-backend:v0.8.6@sha256:1bcc382da64bdfeb7410dda2c5435cdd88e4a71183d05ea577ec59ac36f001db
+    pull_policy: missing
+    environment:
+      PUBLIC_HOSTNAME: localhost
+      PUBLIC_PORT: '3000'
+      JDBC_URL: jdbc:postgresql://postgres:5432/inboxbridge?sslmode=verify-full&sslrootcert=/etc/inboxbridge/certs/ca.crt
+      JDBC_USERNAME: inboxbridge
+      JDBC_PASSWORD: inboxbridge
+      SECURITY_TOKEN_ENCRYPTION_KEY: ${QUICK_START_KEY:?Use bash start.sh}
+      SECURITY_TOKEN_ENCRYPTION_KEY_ID: v1
+      SECURITY_ALLOW_ENV_MANAGED_MAILBOX_SECRETS: 'false'
+  inboxbridge-admin:
+    container_name: !reset null
+    build: !reset null
+    image: ghcr.io/tdferreira/inboxbridge-frontend:v0.8.6@sha256:ca7f99a685fe40bbddf75cc641337a5e2a7fdfe9b6253b811a516c21c1c1b9ac
+    pull_policy: missing
+    ports: !override
+      - 127.0.0.1:3000:8443
+  postgres:
+    container_name: !reset null

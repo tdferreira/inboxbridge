@@ -25,6 +25,18 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Check out the runtime scripts matching the pinned v0.8.6 images
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: tdferreira/inboxbridge
+          ref: ee7a4fe9bd7c8adca97177f473a815ab5832b3a9
+          path: quickstart-release
+          sparse-checkout: docker
+          persist-credentials: false
+
+      - name: Package the image-only quick start
+        run: bash scripts/quick-start/package.sh
+
       - name: Set up Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 

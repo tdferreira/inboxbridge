@@ -38,3 +38,7 @@ browser-extensions/*/dist/
 # Python validation helpers
 __pycache__/
 *.pyc
+
+# Pages builds this archive from the reviewed runtime release.
+/quickstart-release/
+/site/inboxbridge-quickstart.zip
