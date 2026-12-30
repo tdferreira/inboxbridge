@@ -51,8 +51,8 @@ const encryptionKey = generateEncryptionKey(randomBytes(32))
 writeFileSync(process.argv[2], generateEnvText({ encryptionKey }), { flag: 'wx', mode: 0o600 })
 JS
 cd "$work/manual"
-export INBOXBRIDGE_BACKEND_IMAGE=ghcr.io/tdferreira/inboxbridge-backend:v0.8.6
-export INBOXBRIDGE_FRONTEND_IMAGE=ghcr.io/tdferreira/inboxbridge-frontend:v0.8.6
+export INBOXBRIDGE_BACKEND_IMAGE=ghcr.io/tdferreira/inboxbridge-backend:${QUICKSTART_TAG:?}
+export INBOXBRIDGE_FRONTEND_IMAGE=ghcr.io/tdferreira/inboxbridge-frontend:${QUICKSTART_TAG:?}
 docker compose -f docker-compose.yml -f docker-compose.images.yml up -d --no-build
 healthy
 test "$(docker port inboxbridge-admin 8443/tcp)" == 127.0.0.1:3000

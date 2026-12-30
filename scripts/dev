@@ -64,8 +64,8 @@ case "$command" in
     compose run --rm frontend-tools sh -c 'npm install --global "$(node -p "require(\"./package.json\").packageManager")" && npm ci && npm run build'
     compose build
     ;;
-  up) compose up -d --force-recreate ;;
-  down) compose down ;;
+  up) bash scripts/upgrade.sh --dev ;;
+  down) compose down --timeout 120 ;;
   security-static)
     python3 scripts/security/test-workflows.py
     python3 scripts/security/test-compose-ports.py

@@ -402,7 +402,7 @@ If a Gmail account is unlinked locally but Google-side revocation fails, the rem
 Follow the [upgrade guide](docs/UPGRADE.md) in
 the original Compose project. Back up the database together with its encryption
 keys before updating. Keep the existing volume, `.env` and `certs/`. With the
-new release files in place, use `docker compose down && docker compose up -d`.
+new release files in place, use `bash scripts/upgrade.sh` to check for interrupted PostgreSQL 16 shutdowns before starting Compose.
 Never add `-v` to an upgrade. If the database check fails, stop and locate the
 original storage before continuing. The standard deployment [migrates PostgreSQL 16 to 18](docs/SETUP.md#postgresql-16-to-18)
 automatically. Allow downtime and extra storage for the verified copy.

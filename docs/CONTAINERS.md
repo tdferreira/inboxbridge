@@ -6,7 +6,10 @@
 
 For a **new local installation** download the [quick-start ZIP](https://tdferreira.github.io/inboxbridge/inboxbridge-quickstart.zip)
 from the [project page](https://tdferreira.github.io/inboxbridge/#quick-start).
-This package uses the published v0.8.6 images pinned by digest. It contains
+The page and installer follow the [latest stable release](https://github.com/tdferreira/inboxbridge/releases/latest).
+Each ZIP pins the matching image pair by digest. Downloading a newer ZIP
+does not update an existing deployment. Use the [upgrade guide](UPGRADE.md)
+for that. The ZIP contains
 the matching Compose file, TLS and database helpers, a local override and a
 launcher. It contains no user secrets or application source code to build.
 

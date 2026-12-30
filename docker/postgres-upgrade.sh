@@ -53,9 +53,26 @@ case "$phase" in
     old=$(resolve_pg16 /original /original 1)
     source_id=$(cluster_id "$old")
     [[ $source_id =~ ^[0-9]+$ ]] || exit 1
-    if [[ -e $old/postmaster.pid ]] ||
-       ! pg_controldata "$old" | grep -E '^Database cluster state: +shut down$' >/dev/null; then
-      storage_error 'A cleanly stopped primary PostgreSQL 16 cluster is required'
+    mode=$(pg16_copy_mode "$old" "${2:-}")
+    if [[ $mode == recover ]]; then
+      [[ $1 == prepare && $PGDATA == /var/lib/postgresql/data ]]
+      # A one-off compose run --rm owns this anonymous PGDATA. The source
+      # stays read-only and no target markers exist if WAL recovery fails.
+      snapshot=$(pg16_digest "$old")
+      cp -a "$old/." "$PGDATA/"
+      [[ $(pg16_digest "$PGDATA") == "$snapshot" && $(pg16_digest "$old") == "$snapshot" ]] ||
+        storage_error 'Source changed during recovery copy'
+      chown postgres:postgres "$PGDATA"
+      chmod 700 "$PGDATA"
+      rm -- "$PGDATA/postmaster.pid"
+      gosu postgres pg_ctl -D "$PGDATA" -t 600 -w -o "-c listen_addresses='' -c ssl=off -c unix_socket_directories=/tmp" \
+        -l /tmp/pg16-recovery.log start || storage_error 'PostgreSQL 16 WAL recovery failed on the private copy'
+      [[ $(sql -c 'SELECT NOT pg_is_in_recovery()') == t ]] || storage_error 'Recovery did not reach a primary'
+      stop_copy
+      [[ $(pg16_copy_mode "$PGDATA" '') == clean && $(cluster_id "$PGDATA") == "$source_id" ]] ||
+        storage_error 'Recovered copy failed verification'
+      [[ $(pg16_digest "$old") == "$snapshot" ]] || storage_error 'Source changed during recovery'
+      echo 'PostgreSQL 16 recovered and stopped cleanly on a private copy.'
     fi
     if [[ $1 == prepare ]]; then
       if [[ ! -e $state/16 ]]; then
@@ -64,16 +81,18 @@ case "$phase" in
       check_identity "$state/16" "$source_id"
       # Compose down can leave anonymous volumes behind. Keep the temporary
       # physical copy inside the new, private work directory instead.
-      PGDATA=$work/cluster
+      if [[ $mode == clean ]]; then PGDATA=$work/cluster; fi
     fi
     (set -C; printf '%s\n' "$source_id" > /upgrade/.inboxbridge-source)
     sha256sum < "$old/global/pg_control" > /upgrade/.inboxbridge-control
     mkdir -m 700 "$work"
     chown postgres:postgres "$work"
-    if [[ $1 == prepare ]]; then mkdir -m 700 "$PGDATA"; fi
-    cp -a "$old/." "$PGDATA/"
-    chown postgres:postgres "$PGDATA"
-    chmod 700 "$PGDATA"
+    if [[ $mode == clean ]]; then
+      if [[ $1 == prepare ]]; then mkdir -m 700 "$PGDATA"; fi
+      cp -a "$old/." "$PGDATA/"
+      chown postgres:postgres "$PGDATA"
+      chmod 700 "$PGDATA"
+    fi
     start_copy
     # Reject custom installations whose roles, permissions or data would be
     # incomplete after restoring only the stock InboxBridge database.
@@ -98,7 +117,9 @@ case "$phase" in
     stop_copy
     [[ $(sha256sum < "$old/global/pg_control") == "$(cat /upgrade/.inboxbridge-control)" ]] ||
       storage_error 'Source changed during export'
-    if [[ $1 == prepare ]]; then
+    if [[ $mode == recover ]]; then
+      [[ $(pg16_digest "$old") == "$snapshot" ]] || storage_error 'Source changed during export'
+    elif [[ $1 == prepare ]]; then
       rm -rf -- /upgrade/.bridge-migration/cluster
     fi
     ;;

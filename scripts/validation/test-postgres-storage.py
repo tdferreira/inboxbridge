@@ -35,6 +35,49 @@ class StorageTests(unittest.TestCase):
             self.assertIn('Refusing', result.stderr)
         return result.stdout.strip()
 
+    def test_unrelated_compose_project_is_never_stopped(self):
+        docker = self.volume / 'docker'
+        docker.write_text('#!/bin/sh\necho "$@" >> calls\necho postgres\n')
+        docker.chmod(0o700)
+        result = subprocess.run(['bash', str(ROOT / 'scripts/upgrade.sh')], cwd=self.volume,
+                                env={'PATH': str(self.volume) + os.pathsep + os.environ['PATH']},
+                                text=True, capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('deployment directory', result.stderr)
+        self.assertEqual((self.volume / 'calls').read_text(), 'compose config --services\n')
+
+    def test_interrupted_source_requires_host_check_and_stock_primary(self):
+        self.cluster(self.volume)
+        pid = self.volume / 'postmaster.pid'
+        def mode(state, flag='--offline-copy', expected=None):
+            command = ('pg_controldata() { echo "Database cluster state:  ' + state +
+                       '"; }; pg16_copy_mode')
+            self.assertEqual(self.check(command, flag, ok=bool(expected)), expected or '')
+        mode('shut down', '', 'clean')
+        mode('in production')
+        pid.write_text('1\n')
+        mode('in production', '')
+        mode('in production', expected='recover')
+        for state in ('shut down', 'shut down in recovery', 'in archive recovery',
+                      'in crash recovery', 'shutting down', ''):
+            mode(state)
+        for marker in ('standby.signal', 'recovery.signal', 'tablespace_map', 'backup_label'):
+            path = self.volume / marker
+            path.touch()
+            mode('in production')
+            path.unlink()
+        (self.volume / 'external').symlink_to('base')
+        mode('in production')
+        self.assertEqual(pid.read_text(), '1\n')
+
+    def test_copy_digest_detects_wal_changes_without_control_file_updates(self):
+        self.cluster(self.volume)
+        segment = self.volume / 'pg_wal/segment'
+        segment.write_bytes(b'wal')
+        first = self.check('pg16_digest', ok=True)
+        segment.write_bytes(b'WAL')
+        self.assertNotEqual(first, self.check('pg16_digest', ok=True))
+
     def test_only_empty_initial_install_can_bootstrap(self):
         self.check('resolve_pg16', str(self.volume), '1')
         self.assertEqual(self.check('resolve_pg16', str(self.volume), '0', ok=True), str(self.volume))

@@ -10,7 +10,7 @@ case "$mode" in
     : "${FRONTEND_IMAGE:?Set the local test frontend image}"
     : "${LEGACY_DUMP:?Provide the synthetic V45 dump from PostgresUpgradeTest}"
     [[ -s $LEGACY_DUMP ]] || exit 1 ;;
-  --database-only) ;;
+  --database-only|--crash) ;;
   *) exit 2 ;;
 esac
 umask 077
@@ -53,7 +53,7 @@ ENV
 write_settings
 # The older release has the historical mount and no database identity file.
 export LEGACY_PGDATA=/var/lib/postgresql/data
-if [[ $mode == --database-only ]]; then
+if [[ $mode != full ]]; then
   # Cover the second historical layout and let plain down stop a live server.
   LEGACY_PGDATA+=/pgdata
   # Create disposable mounts before Docker takes ownership of the fixture.
@@ -106,6 +106,7 @@ fi
 [[ $(sql -c 'SELECT max(version::int) FROM flyway_schema_history') == 45 ]] || exit 1
 sql <<'SQL'
 CREATE TABLE transition_probe (id bigserial PRIMARY KEY, payload bytea);
+CHECKPOINT;
 INSERT INTO transition_probe (payload) VALUES (decode('000102ff','hex'));
 SQL
 old_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
@@ -113,6 +114,15 @@ if [[ $mode == full ]]; then
   # Hash a consistent stopped cluster for the byte-for-byte comparison.
   docker compose stop postgres
   before=$(source_digest)
+elif [[ $mode == --crash ]]; then
+  # Kill only the synthetic server, after the probe transaction committed.
+  docker compose kill -s SIGKILL postgres
+  docker compose down
+  before=$(source_digest)
+  docker run --rm --network none --mount "type=volume,source=${project}_postgres_data,target=/original,readonly,volume-nocopy" \
+    postgres:16.16 bash -euo pipefail -c '
+      test -s /original/pgdata/postmaster.pid
+      LC_ALL=C pg_controldata /original/pgdata | grep -E "^Database cluster state: +in production$"'
 fi
 
 # Assemble the release file in this directory before invoking plain
@@ -127,7 +137,7 @@ config = json.loads(Path('deployment.json').read_text())
 for service in config['services'].values():
     service.pop('container_name', None)
 for name, image in [('inboxbridge', 'BACKEND_IMAGE'), ('inboxbridge-admin', 'FRONTEND_IMAGE')]:
-    if sys.argv[1] == '--database-only':
+    if sys.argv[1] != 'full':
         del config['services'][name]
         continue
     app = config['services'][name]
@@ -143,8 +153,48 @@ Path('docker-compose.yml').write_text(json.dumps(config))
 PY
 }
 prepare_deployment
-docker compose down && docker compose up -d
-if [[ $mode == --database-only ]]; then
+if [[ $mode == --crash ]]; then
+  # Missing WAL must fail before recording a binding or staging a restore.
+  # Build a broken fixture in an anonymous volume without touching our source.
+  docker run --rm --network none \
+    --mount "type=volume,source=${project}_postgres_data,target=/fixture,readonly,volume-nocopy" \
+    --mount "type=bind,source=$PWD/docker,target=/opt/bridge,readonly" \
+    --mount type=volume,target=/original,volume-nocopy \
+    --tmpfs /upgrade --tmpfs /var/lib/inboxbridge-state postgres:16.16 bash -euo pipefail -c '
+      tar -C /fixture --exclude="pgdata/pg_wal/*" -cf - pgdata | tar -C /original -xf -
+      test -z "$(ls -A /original/pgdata/pg_wal)"
+      if bash /opt/bridge/postgres-upgrade.sh prepare --offline-copy > /tmp/failed.log 2>&1; then
+        exit 1
+      fi
+      grep "PostgreSQL 16 WAL recovery failed" /tmp/failed.log
+      test -s /original/pgdata/postmaster.pid
+      test -z "$(ls -A /upgrade)"
+      test -z "$(ls -A /var/lib/inboxbridge-state)"'
+  # Plain Compose lacks host-side evidence of an offline volume.
+  if docker compose up -d > plain.log 2>&1; then
+    echo 'Accepted an interrupted source without checking its mounts' >&2
+    exit 1
+  fi
+  docker compose logs postgres-export | grep 'cleanly stopped primary'
+  # Even a read-only mount in an unrelated container must block recovery.
+  for volume in "${project}_postgres_data" "${project}_postgres18_data"; do
+    holder=$(docker run --rm -d --network none \
+      --mount "type=volume,source=$volume,target=/original,readonly,volume-nocopy" \
+      postgres:16.16 sleep 90)
+    if bash "$root/scripts/upgrade.sh" > active.log 2>&1; then
+      echo 'Accepted a migration volume still in use' >&2
+      exit 1
+    fi
+    docker stop "$holder" >/dev/null
+    grep -F "Another container is using PostgreSQL volume $volume." active.log
+  done
+  [[ $(source_digest) == "$before" ]]
+  bash "$root/scripts/upgrade.sh" 2>&1 | tee recovery.log
+  grep 'recovered and stopped cleanly on a private copy' recovery.log
+else
+  docker compose down && docker compose up -d
+fi
+if [[ $mode != full ]]; then
   for attempt in {1..60}; do
     if [[ $(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q postgres)") == healthy ]]; then break; fi
     sleep 2
@@ -160,6 +210,22 @@ if [[ $mode == --database-only ]]; then
     postgres:16.16 pg_controldata /original/pgdata | awk -F ': *' '/^Database system identifier:/ {print $2}')
   test -n "$old_id"
   test "$retained_id" = "$old_id"
+  if [[ $mode == --crash ]]; then
+    new_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
+    [[ $new_id != "$old_id" && -n $new_id ]]
+    # WAL replay can advance a sequence past unused cached values.
+    previous=$(sql -c 'SELECT last_value FROM transition_probe_id_seq')
+    inserted=$(sql -c "INSERT INTO transition_probe(payload) VALUES (decode('abcd','hex')) RETURNING id")
+    [[ $previous -ge 1 && $inserted -eq $((previous + 1)) ]]
+    echo "Recovered sequence advanced from $previous to $inserted."
+    bash "$root/scripts/upgrade.sh"
+    docker compose up -d --wait postgres
+    [[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') == "$new_id" ]]
+    [[ $(sql -c "SELECT string_agg(encode(payload,'hex'), ',' ORDER BY id) FROM transition_probe") == 000102ff,abcd ]]
+    [[ $(source_digest) == "$before" ]]
+    echo 'Crash recovery retained committed data, later writes and the unchanged original.'
+    exit 0
+  fi
   echo 'Plain down stopped the running nested cluster. The original identity and test records survived.'
 
   # Repeat only the offline workers with disposable mounts. Never start the

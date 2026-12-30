@@ -198,3 +198,39 @@ check_automatic_pg18() {
     return 1
   fi
 }
+
+# Only the host-side upgrade command can check for mounts in other containers.
+# Restrict crash recovery to the stock primary layout in a private copy.
+pg16_copy_mode() {
+  local data=$1 offline=$2 state path
+  state=$(LC_ALL=C pg_controldata "$data" | awk -F ': *' '/^Database cluster state:/ {print $2}') || return 1
+  if [[ $state == 'shut down' && ! -e $data/postmaster.pid && ! -L $data/postmaster.pid ]]; then
+    echo clean
+    return
+  fi
+  if [[ $offline != --offline-copy || $state != 'in production' ||
+        ! -s $data/postmaster.pid || -L $data/postmaster.pid || ! -f $data/postmaster.pid ]]; then
+    storage_error 'A cleanly stopped primary PostgreSQL 16 cluster is required. For interrupted stock installations use bash scripts/upgrade.sh after stopping all writers'
+    return 1
+  fi
+  for path in standby.signal recovery.signal backup_label tablespace_map; do
+    if [[ -e $data/$path || -L $data/$path ]]; then
+      storage_error 'Replica, backup or incomplete PostgreSQL 16 source'
+      return 1
+    fi
+  done
+  local unsafe
+  unsafe=$(find "$data" ! -type f ! -type d -print -quit) || return 1
+  if [[ -n $unsafe ]]; then
+    storage_error 'PostgreSQL 16 recovery requires a self-contained data directory'
+    return 1
+  fi
+  echo recover
+}
+
+# Compare every regular file, including WAL, before and after the physical copy.
+pg16_digest() (
+  set -eo pipefail
+  cd "$1" || exit 1
+  find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+)

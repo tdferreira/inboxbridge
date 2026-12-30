@@ -80,7 +80,7 @@ test('every site locale updates the page, both Docker paths, hints and folder co
   assert.equal(document.querySelector('.start-local [download]').getAttribute('href'), './inboxbridge-quickstart.zip')
   assert.equal(document.querySelector('.start-local code').textContent, 'bash start.sh')
   assert.equal(document.querySelector('.start-manual .button').hash, '#env-generator')
-  const release = document.querySelector('.start-manual a').href.match(/releases\/download\/(v[0-9.]+)\/inboxbridge-\1\.zip$/)
+  const release = document.querySelector('.start-manual a').href.match(/releases\/download\/(vX\.Y\.Z|v\d+\.\d+\.\d+)\/inboxbridge-\1\.zip$/)
   assert.ok(release)
   const commands = document.querySelector('.start-manual code').textContent
   for (const service of ['frontend', 'backend']) {

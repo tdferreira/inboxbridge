@@ -10,7 +10,7 @@ services:
     container_name: !reset null
     build: !reset null
     env_file: !reset []
-    image: ghcr.io/tdferreira/inboxbridge-backend:v0.8.6@sha256:1bcc382da64bdfeb7410dda2c5435cdd88e4a71183d05ea577ec59ac36f001db
+    image: ghcr.io/tdferreira/inboxbridge-backend:vX.Y.Z
     pull_policy: missing
     environment:
       PUBLIC_HOSTNAME: localhost
@@ -24,7 +24,7 @@ services:
   inboxbridge-admin:
     container_name: !reset null
     build: !reset null
-    image: ghcr.io/tdferreira/inboxbridge-frontend:v0.8.6@sha256:ca7f99a685fe40bbddf75cc641337a5e2a7fdfe9b6253b811a516c21c1c1b9ac
+    image: ghcr.io/tdferreira/inboxbridge-frontend:vX.Y.Z
     pull_policy: missing
     ports: !override
       - 127.0.0.1:3000:8443
