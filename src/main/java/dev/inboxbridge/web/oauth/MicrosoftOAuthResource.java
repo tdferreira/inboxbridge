@@ -122,16 +122,16 @@ public class MicrosoftOAuthResource {
             @QueryParam("state") String state,
             @QueryParam("error") String error,
             @QueryParam("error_description") String errorDescription) {
-        String language = callbackLanguage(state);
+        String language;
         if (error != null && !error.isBlank()) {
-            return redirectCallback(language, null, null, error, errorDescription);
+            return redirectCallback(callbackLanguage(state), null, null, error, errorDescription);
         }
 
         try {
             language = microsoftOAuthService.validateBrowserCallback(state).language();
         } catch (IllegalArgumentException e) {
             return redirectCallback(
-                    language,
+                    "en",
                     null,
                     null,
                     "invalid_state",
@@ -170,7 +170,7 @@ public class MicrosoftOAuthResource {
 
     private String callbackLanguage(String state) {
         try {
-            return microsoftOAuthService.validateCallback(state).language();
+            return microsoftOAuthService.validateBrowserCallback(state).language();
         } catch (Exception ignored) {
             return "en";
         }

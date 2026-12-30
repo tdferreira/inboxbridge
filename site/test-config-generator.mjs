@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { buildEnvConfig, generateEncryptionKey, generateEnvText } from './config-generator.mjs'
-import { languageOptions, normalizeLocale, translate, translationCatalog } from './i18n.mjs'
+import { languageFlag, languageName, languageOptions, loadLocale, normalizeLocale, translate, translationCatalog } from './i18n.mjs'
 
 const configuredInput = {
   publicHostname: 'inboxbridge.example.com',
@@ -38,6 +38,8 @@ for (const starter of [envText, generateEnvText({})]) {
   assert.deepEqual(starter.split('\n').filter(line => line.startsWith('INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=')),
     ['INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=auto'])
 }
+assert.ok(generateEnvText({}).includes('PUBLIC_BIND_ADDRESS=127.0.0.1'))
+assert.doesNotMatch(envText, /PUBLIC_BIND_ADDRESS=/)
 const jdbcDefault = 'jdbc:postgresql://postgres:5432/inboxbridge?sslmode=verify-full&sslrootcert=/etc/inboxbridge/certs/ca.crt'
 assert.equal(config.jdbcUrl, jdbcDefault)
 assert.ok(envText.split('\n').includes(`JDBC_URL=${jdbcDefault}`))
@@ -103,33 +105,50 @@ assert.match(explicitBaseUrlEnv, /SECURITY_PASSKEY_ORIGINS=https:\/\/demo\.examp
 const generatedKey = generateEncryptionKey(Uint8Array.from({ length: 32 }, (_, index) => index))
 assert.equal(Buffer.from(generatedKey, 'base64').length, 32)
 
-assert.deepEqual(languageOptions, ['en', 'fr', 'de', 'pt-PT', 'pt-BR', 'es'])
+// Compare the standalone site with the shipped UI catalogs, without Vite.
+const catalogs = new URL('../admin-ui/src/lib/i18n/locales/', import.meta.url)
+const adminLocales = fs.readdirSync(catalogs).filter(file => file.endsWith('.js')).map(file => file.slice(0, -3))
+const adminEnglish = (await import('../admin-ui/src/lib/i18n/locales/en.js')).default
+assert.deepEqual([...languageOptions].sort(), adminLocales.sort())
+assert.deepEqual(fs.readdirSync(new URL('./locales/', import.meta.url)).sort(),
+  languageOptions.map(locale => `${locale}.mjs`).sort())
 assert.equal(normalizeLocale('pt'), 'pt-PT')
+assert.equal(normalizeLocale('pt_BR'), 'pt-BR')
 assert.equal(normalizeLocale('pt-BR'), 'pt-BR')
+assert.equal(normalizeLocale('pt-PT'), 'pt-PT')
+assert.equal(normalizeLocale('unknown'), 'en')
+assert.equal(normalizeLocale('constructor'), 'en')
+assert.equal(normalizeLocale(' JA_jp '), 'ja')
+for (const tag of ['zh-CN', 'zh-Hant', 'zh-TW', 'zh_MO', 'zh-SG', 'yue-HK']) {
+  assert.equal(normalizeLocale(tag), 'zh')
+}
+assert.deepEqual(Object.keys(translationCatalog), [])
+await loadLocale('ja-JP')
+assert.deepEqual(Object.keys(translationCatalog), ['ja'])
+await Promise.all(languageOptions.map(loadLocale))
+const tokens = value => value.match(/\{\w+\}/g)?.sort() || []
+for (const locale of languageOptions) {
+  const dictionary = translationCatalog[locale]
+  assert.equal(normalizeLocale(locale), locale)
+  assert.equal(languageName(locale), adminEnglish[`language.${locale}`])
+  assert.notEqual(languageFlag(locale), '🌐')
+  assert.deepEqual(Object.keys(dictionary), Object.keys(translationCatalog.en), locale)
+  for (const [key, source] of Object.entries(translationCatalog.en)) {
+    assert.ok(dictionary[key].trim(), `${locale} missing ${key}`)
+    assert.deepEqual(tokens(dictionary[key]), tokens(source), `${locale} tokens in ${key}`)
+    if (locale !== 'en' && source.length > 65) {
+      assert.notEqual(dictionary[key], source, `${locale} English text in ${key}`)
+    }
+  }
+  assert.ok(dictionary['quick.backup'].includes('private/token.key'))
+  assert.ok(dictionary['quick.backup'].includes('certs/'))
+  assert.ok(dictionary['env.summary.keyUnavailable'].includes('openssl rand -base64 32'))
+  assert.ok(dictionary['faq.forwarded.a'].includes('$Forwarded'))
+}
 assert.equal(translate('pt-PT', 'nav.features'), 'Funcionalidades')
 assert.equal(translate('fr', 'env.copy'), 'Copier')
 assert.match(translate('en', 'arch.detail.copy'), /operational metadata/)
 assert.match(translate('en', 'band.remember.three'), /encrypted mailbox and API connections/)
-assert.equal(
-  Object.keys(translationCatalog.fr).length,
-  Object.keys(translationCatalog.en).length
-)
-assert.equal(
-  Object.keys(translationCatalog.de).length,
-  Object.keys(translationCatalog.en).length
-)
-assert.equal(
-  Object.keys(translationCatalog['pt-PT']).length,
-  Object.keys(translationCatalog.en).length
-)
-assert.equal(
-  Object.keys(translationCatalog['pt-BR']).length,
-  Object.keys(translationCatalog.en).length
-)
-assert.equal(
-  Object.keys(translationCatalog.es).length,
-  Object.keys(translationCatalog.en).length
-)
 assert.notEqual(translate('fr', 'hero.body'), translate('en', 'hero.body'))
 assert.notEqual(translate('de', 'arch.detail.copy'), translate('en', 'arch.detail.copy'))
 assert.notEqual(translate('pt-PT', 'faq.security.a'), translate('en', 'faq.security.a'))

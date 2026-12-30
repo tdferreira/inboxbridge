@@ -6,7 +6,29 @@ export const languageOptions = Object.freeze([
   'de',
   'pt-PT',
   'pt-BR',
-  'es'
+  'es',
+  'ja',
+  'zh',
+  'pl',
+  'uk',
+  'fi',
+  'sv',
+  'it',
+  'el',
+  'nl',
+  'bg',
+  'hr',
+  'cs',
+  'da',
+  'et',
+  'hu',
+  'ga',
+  'lv',
+  'lt',
+  'mt',
+  'ro',
+  'sk',
+  'sl'
 ])
 
 const localeModuleLoaders = import.meta.glob('./i18n/locales/*.js', { import: 'default' })
@@ -31,16 +53,11 @@ function localeModulePath(locale) {
 }
 
 export function normalizeLocale(locale) {
-  if (!locale) return 'en'
-  const localeValue = String(locale)
-  const exact = languageOptions.find((candidate) => candidate.toLowerCase() === localeValue.toLowerCase())
-  if (exact) return exact
-  if (localeValue.toLowerCase().startsWith('pt-br')) return 'pt-BR'
-  if (localeValue.toLowerCase().startsWith('pt')) return 'pt-PT'
-  if (localeValue.toLowerCase().startsWith('fr')) return 'fr'
-  if (localeValue.toLowerCase().startsWith('de')) return 'de'
-  if (localeValue.toLowerCase().startsWith('es')) return 'es'
-  return 'en'
+  const [language, region] = String(locale || '').trim().toLowerCase().replaceAll('_', '-').split('-')
+  if (language === 'pt') return region === 'br' ? 'pt-BR' : 'pt-PT'
+  // All Chinese scripts and regions share the Simplified Chinese catalog.
+  if (language === 'yue') return 'zh'
+  return languageOptions.includes(language) ? language : 'en'
 }
 
 function interpolate(template, params = {}) {

@@ -13,7 +13,9 @@ It is designed for people who want to keep mail from several accounts together i
 
 Explore the public project page: [https://tdferreira.github.io/inboxbridge/](https://tdferreira.github.io/inboxbridge/)
 
-It gives a quick tour of the product, the top-level architecture, the self-hosted security model, and the bootstrap `.env` helper for operators.
+The site offers the same 28 locales as the admin UI. It includes a
+[local Docker quick start](docs/CONTAINERS.md#local-quick-start) for a new
+installation without an `.env` file, plus a generator for manual configuration.
 
 ## What InboxBridge Does
 

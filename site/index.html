@@ -27,6 +27,7 @@
             <a href="#architecture">Architecture</a>
             <a href="#how-it-works">How it works</a>
             <a href="#faq">FAQ</a>
+            <a href="#quick-start">Docker</a>
             <a href="#env-generator">.env generator</a>
             <a href="https://github.com/tdferreira/inboxbridge">GitHub</a>
           </nav>
@@ -38,12 +39,34 @@
                 <span aria-hidden="true" class="language-menu-button-caret">▾</span>
               </summary>
               <div class="language-menu-panel">
-                <button class="language-menu-option language-menu-option-selected" type="button" data-fallback-language="en"><span aria-hidden="true" class="language-menu-option-flag">🇬🇧</span><span class="language-menu-option-label">English</span></button>
-                <button class="language-menu-option" type="button" data-fallback-language="fr"><span aria-hidden="true" class="language-menu-option-flag">🇫🇷</span><span class="language-menu-option-label">Français</span></button>
-                <button class="language-menu-option" type="button" data-fallback-language="de"><span aria-hidden="true" class="language-menu-option-flag">🇩🇪</span><span class="language-menu-option-label">Deutsch</span></button>
-                <button class="language-menu-option" type="button" data-fallback-language="pt-PT"><span aria-hidden="true" class="language-menu-option-flag">🇵🇹</span><span class="language-menu-option-label">Português (Portugal)</span></button>
-                <button class="language-menu-option" type="button" data-fallback-language="pt-BR"><span aria-hidden="true" class="language-menu-option-flag">🇧🇷</span><span class="language-menu-option-label">Português (Brasil)</span></button>
-                <button class="language-menu-option" type="button" data-fallback-language="es"><span aria-hidden="true" class="language-menu-option-flag">🇪🇸</span><span class="language-menu-option-label">Español</span></button>
+                <button class="language-menu-option language-menu-option-selected" type="button" lang="en" data-fallback-language="en"><span aria-hidden="true" class="language-menu-option-flag">🇬🇧</span><span class="language-menu-option-label">English</span></button>
+                <button class="language-menu-option" type="button" lang="fr" data-fallback-language="fr"><span aria-hidden="true" class="language-menu-option-flag">🇫🇷</span><span class="language-menu-option-label">Français</span></button>
+                <button class="language-menu-option" type="button" lang="de" data-fallback-language="de"><span aria-hidden="true" class="language-menu-option-flag">🇩🇪</span><span class="language-menu-option-label">Deutsch</span></button>
+                <button class="language-menu-option" type="button" lang="pt-PT" data-fallback-language="pt-PT"><span aria-hidden="true" class="language-menu-option-flag">🇵🇹</span><span class="language-menu-option-label">Português (Portugal)</span></button>
+                <button class="language-menu-option" type="button" lang="pt-BR" data-fallback-language="pt-BR"><span aria-hidden="true" class="language-menu-option-flag">🇧🇷</span><span class="language-menu-option-label">Português (Brasil)</span></button>
+                <button class="language-menu-option" type="button" lang="es" data-fallback-language="es"><span aria-hidden="true" class="language-menu-option-flag">🇪🇸</span><span class="language-menu-option-label">Español</span></button>
+                <button class="language-menu-option" type="button" lang="ja" data-fallback-language="ja"><span aria-hidden="true" class="language-menu-option-flag">🇯🇵</span><span class="language-menu-option-label">日本語</span></button>
+                <button class="language-menu-option" type="button" lang="zh" data-fallback-language="zh"><span aria-hidden="true" class="language-menu-option-flag">🇨🇳</span><span class="language-menu-option-label">中文</span></button>
+                <button class="language-menu-option" type="button" lang="pl" data-fallback-language="pl"><span aria-hidden="true" class="language-menu-option-flag">🇵🇱</span><span class="language-menu-option-label">Polski</span></button>
+                <button class="language-menu-option" type="button" lang="uk" data-fallback-language="uk"><span aria-hidden="true" class="language-menu-option-flag">🇺🇦</span><span class="language-menu-option-label">Українська</span></button>
+                <button class="language-menu-option" type="button" lang="fi" data-fallback-language="fi"><span aria-hidden="true" class="language-menu-option-flag">🇫🇮</span><span class="language-menu-option-label">Suomi</span></button>
+                <button class="language-menu-option" type="button" lang="sv" data-fallback-language="sv"><span aria-hidden="true" class="language-menu-option-flag">🇸🇪</span><span class="language-menu-option-label">Svenska</span></button>
+                <button class="language-menu-option" type="button" lang="it" data-fallback-language="it"><span aria-hidden="true" class="language-menu-option-flag">🇮🇹</span><span class="language-menu-option-label">Italiano</span></button>
+                <button class="language-menu-option" type="button" lang="el" data-fallback-language="el"><span aria-hidden="true" class="language-menu-option-flag">🇬🇷</span><span class="language-menu-option-label">Ελληνικά</span></button>
+                <button class="language-menu-option" type="button" lang="nl" data-fallback-language="nl"><span aria-hidden="true" class="language-menu-option-flag">🇳🇱</span><span class="language-menu-option-label">Nederlands</span></button>
+                <button class="language-menu-option" type="button" lang="bg" data-fallback-language="bg"><span aria-hidden="true" class="language-menu-option-flag">🇧🇬</span><span class="language-menu-option-label">Български</span></button>
+                <button class="language-menu-option" type="button" lang="hr" data-fallback-language="hr"><span aria-hidden="true" class="language-menu-option-flag">🇭🇷</span><span class="language-menu-option-label">Hrvatski</span></button>
+                <button class="language-menu-option" type="button" lang="cs" data-fallback-language="cs"><span aria-hidden="true" class="language-menu-option-flag">🇨🇿</span><span class="language-menu-option-label">Čeština</span></button>
+                <button class="language-menu-option" type="button" lang="da" data-fallback-language="da"><span aria-hidden="true" class="language-menu-option-flag">🇩🇰</span><span class="language-menu-option-label">Dansk</span></button>
+                <button class="language-menu-option" type="button" lang="et" data-fallback-language="et"><span aria-hidden="true" class="language-menu-option-flag">🇪🇪</span><span class="language-menu-option-label">Eesti</span></button>
+                <button class="language-menu-option" type="button" lang="hu" data-fallback-language="hu"><span aria-hidden="true" class="language-menu-option-flag">🇭🇺</span><span class="language-menu-option-label">Magyar</span></button>
+                <button class="language-menu-option" type="button" lang="ga" data-fallback-language="ga"><span aria-hidden="true" class="language-menu-option-flag">🇮🇪</span><span class="language-menu-option-label">Gaeilge</span></button>
+                <button class="language-menu-option" type="button" lang="lv" data-fallback-language="lv"><span aria-hidden="true" class="language-menu-option-flag">🇱🇻</span><span class="language-menu-option-label">Latviešu</span></button>
+                <button class="language-menu-option" type="button" lang="lt" data-fallback-language="lt"><span aria-hidden="true" class="language-menu-option-flag">🇱🇹</span><span class="language-menu-option-label">Lietuvių</span></button>
+                <button class="language-menu-option" type="button" lang="mt" data-fallback-language="mt"><span aria-hidden="true" class="language-menu-option-flag">🇲🇹</span><span class="language-menu-option-label">Malti</span></button>
+                <button class="language-menu-option" type="button" lang="ro" data-fallback-language="ro"><span aria-hidden="true" class="language-menu-option-flag">🇷🇴</span><span class="language-menu-option-label">Română</span></button>
+                <button class="language-menu-option" type="button" lang="sk" data-fallback-language="sk"><span aria-hidden="true" class="language-menu-option-flag">🇸🇰</span><span class="language-menu-option-label">Slovenčina</span></button>
+                <button class="language-menu-option" type="button" lang="sl" data-fallback-language="sl"><span aria-hidden="true" class="language-menu-option-flag">🇸🇮</span><span class="language-menu-option-label">Slovenščina</span></button>
               </div>
             </details>
           </div>
@@ -64,8 +87,8 @@
               and a browser admin UI that does not require hand-editing configuration for day-to-day use.
             </p>
             <div class="hero-actions">
-              <a class="button primary" href="https://github.com/tdferreira/inboxbridge">View repository</a>
-              <a class="button secondary" href="#env-generator">Generate .env</a>
+              <a class="button primary" href="#quick-start">Docker quick start</a>
+              <a class="button secondary" href="https://github.com/tdferreira/inboxbridge">View repository</a>
             </div>
           </div>
           <aside class="hero-card">
@@ -108,6 +131,38 @@
               </details>
             </div>
           </aside>
+        </div>
+      </section>
+
+      <section class="section" id="quick-start" aria-labelledby="quick-title">
+        <div class="shell">
+          <div class="eyebrow">v0.8.6 · Linux / macOS · amd64 / arm64 · Docker Compose ≥ 2.24.4 · Bash · OpenSSL</div>
+          <h2 id="quick-title">Docker quick start</h2>
+          <div class="start-options">
+            <article class="start-local">
+              <h3>New local installation without .env</h3>
+              <p>Extract the ZIP and run this command in the extracted folder. It starts the prebuilt images and saves a new encryption key on first use.</p>
+              <div class="start-actions">
+                <a class="button primary" href="./inboxbridge-quickstart.zip" download>Download ZIP</a>
+                <code>bash start.sh</code>
+              </div>
+              <p><a href="https://localhost:3000" target="_blank" rel="noopener noreferrer">https://localhost:3000</a> · <code>admin</code> / <code>nimda</code></p>
+              <p class="start-backup">Change the initial password immediately. Back up private/token.key, certs/ and the database together. Never use this installer for upgrades.</p>
+              <a class="start-docs" href="https://github.com/tdferreira/inboxbridge/blob/main/docs/CONTAINERS.md#local-quick-start">Image setup guide</a>
+            </article>
+            <article class="start-manual">
+              <h3>Minimal .env</h3>
+              <p>Use the release bundle and the matching image tags. Set the encryption key in .env and configure mailboxes in the admin UI.</p>
+              <div class="start-actions">
+                <a href="https://github.com/tdferreira/inboxbridge/releases/download/v0.8.6/inboxbridge-v0.8.6.zip">inboxbridge-v0.8.6.zip</a>
+                <a class="button secondary" href="#env-generator">Generate .env</a>
+                <a class="start-docs" href="https://github.com/tdferreira/inboxbridge/blob/v0.8.6/docs/CONTAINERS.md#run-a-published-version">Image setup guide</a>
+              </div>
+              <pre><code>export INBOXBRIDGE_BACKEND_IMAGE=ghcr.io/tdferreira/inboxbridge-backend:v0.8.6
+export INBOXBRIDGE_FRONTEND_IMAGE=ghcr.io/tdferreira/inboxbridge-frontend:v0.8.6
+docker compose -f docker-compose.yml -f docker-compose.images.yml up -d --no-build</code></pre>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -879,34 +934,34 @@
         if (fallbackPicker) {
           const summaryFlag = fallbackPicker.querySelector('.language-menu-button-flag')
           const summaryText = fallbackPicker.querySelector('.language-menu-button-text')
-          const labels = {
-            en: ['🇬🇧', 'English'],
-            fr: ['🇫🇷', 'Français'],
-            de: ['🇩🇪', 'Deutsch'],
-            'pt-PT': ['🇵🇹', 'Português (Portugal)'],
-            'pt-BR': ['🇧🇷', 'Português (Brasil)'],
-            es: ['🇪🇸', 'Español']
-          }
-          const currentLanguage = window.localStorage.getItem('inboxbridge.language') || 'en'
-          const current = labels[currentLanguage] || labels.en
-          if (summaryFlag) summaryFlag.textContent = current[0]
-          if (summaryText) summaryText.textContent = current[1]
-          fallbackPicker.querySelectorAll('[data-fallback-language]').forEach((button) => {
-            if (button.dataset.fallbackLanguage === currentLanguage) {
-              button.classList.add('language-menu-option-selected')
+          const options = fallbackPicker.querySelectorAll('[data-fallback-language]')
+          function select(language) {
+            for (const option of options) {
+              const selected = option.dataset.fallbackLanguage === language
+              option.classList.toggle('language-menu-option-selected', selected)
+              if (selected) {
+                summaryFlag.textContent = option.querySelector('.language-menu-option-flag').textContent
+                summaryText.textContent = option.querySelector('.language-menu-option-label').textContent
+              }
             }
-            button.addEventListener('click', () => {
-              const next = button.dataset.fallbackLanguage
-              window.localStorage.setItem('inboxbridge.language', next)
-              const values = labels[next] || labels.en
-              if (summaryFlag) summaryFlag.textContent = values[0]
-              if (summaryText) summaryText.textContent = values[1]
+          }
+          try {
+            select(window.localStorage.getItem('inboxbridge.language') || 'en')
+          } catch {
+            // Local files and private browsing may block storage.
+          }
+          for (const option of options) {
+            option.addEventListener('click', () => {
+              const next = option.dataset.fallbackLanguage
+              select(next)
               fallbackPicker.open = false
-              fallbackPicker.querySelectorAll('[data-fallback-language]').forEach((option) => {
-                option.classList.toggle('language-menu-option-selected', option.dataset.fallbackLanguage === next)
-              })
+              try {
+                window.localStorage.setItem('inboxbridge.language', next)
+              } catch {
+                // Keep the selection for this page view.
+              }
             })
-          })
+          }
         }
 
         if (!form) {

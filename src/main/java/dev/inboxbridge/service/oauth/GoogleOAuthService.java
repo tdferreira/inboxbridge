@@ -103,7 +103,7 @@ public class GoogleOAuthService {
     public String buildAuthorizationUrlWithState(GoogleOAuthProfile profile, String targetLabel, String language) {
         purgeExpiredStates();
         String state = UUID.randomUUID().toString();
-        pendingStates.put(state, new PendingState(profile, targetLabel, normalizeLanguage(language), Instant.now().plus(STATE_TTL)));
+        pendingStates.put(state, new PendingState(profile, targetLabel, OAuthLanguage.normalize(language), Instant.now().plus(STATE_TTL)));
         return buildAuthorizationUrl(profile) + "&state=" + urlEncode(state);
     }
 
@@ -521,32 +521,6 @@ public class GoogleOAuthService {
                 pendingState.targetLabel(),
                 pendingState.profile().redirectUri(),
                 pendingState.language());
-    }
-
-    private String normalizeLanguage(String language) {
-        if (language == null || language.isBlank()) {
-            return "en";
-        }
-        String normalized = language.trim().toLowerCase();
-        if ("fr".equals(normalized) || normalized.startsWith("fr-")) {
-            return "fr";
-        }
-        if ("de".equals(normalized) || normalized.startsWith("de-")) {
-            return "de";
-        }
-        if ("es".equals(normalized) || normalized.startsWith("es-")) {
-            return "es";
-        }
-        if ("pt-pt".equals(normalized)) {
-            return "pt-PT";
-        }
-        if ("pt-br".equals(normalized)) {
-            return "pt-BR";
-        }
-        if ("pt".equals(normalized) || normalized.startsWith("pt-")) {
-            return "pt-PT";
-        }
-        return "en";
     }
 
     private PendingState requirePendingState(String state, boolean keep) {

@@ -51,17 +51,12 @@ describe('passkeys helpers', () => {
   })
 
   it('maps browser WebAuthn errors to translated friendly messages', () => {
-    const t = (key, params = {}) => ({
-      'errors.passkeyCancelled': 'Cancelado',
-      'errors.passkeyRegistrationCancelled': 'Registo cancelado',
-      'errors.passkeyAlreadyRegistered': 'Ja registada',
-      'errors.passkeyLoginFailed': 'Falha no login',
-      'errors.passkeyRegistrationFailed': 'Falha no registo',
-      'errors.passkeyIpHostUnsupported': `IP nao suportado: ${params.host}`
-    }[key] || key)
+    const t = (key) => `translated:${key}`
 
-    expect(normalizePasskeyError(new DOMException('raw browser message', 'NotAllowedError'), t, 'registration')).toBe('Registo cancelado')
-    expect(normalizePasskeyError({ name: 'InvalidStateError', message: 'raw browser message' }, t, 'registration')).toBe('Ja registada')
+    expect(normalizePasskeyError(new DOMException('raw browser message', 'NotAllowedError'), t, 'registration'))
+      .toBe('translated:errors.passkeyRegistrationCancelled')
+    expect(normalizePasskeyError({ name: 'InvalidStateError', message: 'raw browser message' }, t, 'registration'))
+      .toBe('translated:errors.passkeyAlreadyRegistered')
     expect(normalizePasskeyError({ name: 'UnknownError', message: 'custom failure' }, t, 'login')).toBe('custom failure')
   })
 

@@ -148,6 +148,7 @@ function RemoteApp({ timingOverrides = null }) {
   }, [])
 
   useEffect(() => {
+    document.documentElement.lang = language
     window.localStorage.setItem('inboxbridge.language', language)
   }, [language])
 

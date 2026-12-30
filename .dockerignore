@@ -1,4 +1,5 @@
 admin-ui/node_modules
+.locale-frontend-context
 admin-ui/dist
 .env
 .env.*
@@ -7,3 +8,5 @@ backups
 .backups
 .dev-local
 .git
+quickstart-release
+site/inboxbridge-quickstart.zip

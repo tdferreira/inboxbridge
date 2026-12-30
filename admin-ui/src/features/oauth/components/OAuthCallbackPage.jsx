@@ -103,6 +103,7 @@ function OAuthCallbackPage({ provider }) {
   useEffect(() => {
     let active = true
     const nextLocale = resolvedLocaleFromQuery(new URLSearchParams(location.search))
+    document.documentElement.lang = nextLocale
     setLocale(nextLocale)
     setLocaleReady(false)
     void ensureLocaleLoaded(nextLocale).then(() => {

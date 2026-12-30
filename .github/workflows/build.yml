@@ -12,6 +12,37 @@ permissions:
   contents: read
 
 jobs:
+  quick-start:
+    name: Test GitHub Pages quick start
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Check out the runtime scripts matching the pinned v0.8.6 images
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: tdferreira/inboxbridge
+          ref: ee7a4fe9bd7c8adca97177f473a815ab5832b3a9
+          path: quickstart-release
+          sparse-checkout: docker
+          persist-credentials: false
+
+      - name: Package the image-only quick start
+        run: bash scripts/quick-start/package.sh
+
+      - name: Set up Node.js for the browser configuration generator
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.0.1
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+
+      - name: Verify both installation paths with the published images
+        run: bash scripts/quick-start/test.sh
+
   storage:
     name: PostgreSQL 16 to 18 storage check
     runs-on: ubuntu-latest
@@ -114,6 +145,9 @@ jobs:
         working-directory: admin-ui
         run: npm ci
 
+      - name: Validate GitHub Pages site generator
+        run: node site/test-config-generator.mjs
+
       - name: Run frontend tests
         working-directory: admin-ui
         run: npm run test:run
@@ -137,14 +171,12 @@ jobs:
         run: |
           python3 scripts/validation/test-postgres-storage.py
           python3 scripts/release/test-images.py
+          python3 scripts/ja-patch/test_ja_patch.py
           python3 scripts/release/prepare-images.py "$RUNNER_TEMP/inboxbridge-runtime"
           sh scripts/release/build-images.sh "$RUNNER_TEMP/inboxbridge-runtime"
           LEGACY_DUMP="$RUNNER_TEMP/released.dump" sh scripts/release/smoke-images.sh
           LEGACY_DUMP="$RUNNER_TEMP/released.dump" bash scripts/validation/test-postgres18-compose.sh
           sh scripts/release/smoke-proxy-images.sh
-
-      - name: Validate GitHub Pages site generator
-        run: node site/test-config-generator.mjs
 
       - name: Test browser extensions
         run: |

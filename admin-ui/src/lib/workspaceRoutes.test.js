@@ -13,6 +13,15 @@ describe('workspaceRoutes', () => {
     expect(buildWorkspacePath('pt-PT', 'admin')).toBe('/administracao')
   })
 
+  it.each(['ja', 'ja-JP', 'zh', 'zh-TW', 'yue-HK', 'pl', 'uk', 'fi', 'sv', 'it', 'el', 'nl'])(
+    'keeps ASCII workspace routes for %s',
+    (locale) => {
+      expect(buildWorkspacePath(locale, 'user')).toBe('/')
+      expect(buildWorkspacePath(locale, 'admin')).toBe('/admin')
+      expect(canonicalWorkspacePath('/administracao', locale, true)).toBe('/admin')
+    }
+  )
+
   it('canonicalizes explicit routes per locale and collapses non-admin user routes to root', () => {
     expect(canonicalWorkspacePath('/user', 'pt-PT', true)).toBe('/')
     expect(canonicalWorkspacePath('/admin', 'pt-PT', true)).toBe('/administracao')

@@ -2,6 +2,47 @@
 
 [Français](CONTAINERS.fr.md)
 
+## Local quick start
+
+For a **new local installation** download the [quick-start ZIP](https://tdferreira.github.io/inboxbridge/inboxbridge-quickstart.zip)
+from the [project page](https://tdferreira.github.io/inboxbridge/#quick-start).
+This package uses the published v0.8.6 images pinned by digest. It contains
+the matching Compose file, TLS and database helpers, a local override and a
+launcher. It contains no user secrets or application source code to build.
+
+Use Linux or macOS with a local Docker Engine or Docker Desktop, Docker
+Compose 2.24.4 or newer, Bash, OpenSSL and an available loopback port 3000.
+Extract the entire ZIP into a new private folder, review the files and run
+the following command inside the extracted folder.
+
+```sh
+bash start.sh
+```
+
+Open [the local UI](https://localhost:3000) after startup. The generated
+certificate uses a local CA. [Verify and trust that CA](TRUST_LOCAL_CA.md)
+on the device where you use InboxBridge. Sign in as `admin` with the initial
+password `nimda`, change it immediately and configure accounts in the UI.
+Only the frontend publishes a host port, bound to `127.0.0.1`.
+
+The launcher uses the project `inboxbridge-quickstart` and creates a random
+32-byte token encryption key in `private/token.key` on first use. There is
+no `.env` file. Keep this folder private. Docker administrators can inspect
+the backend environment. Stop the services with `bash start.sh stop` and
+restart with `bash start.sh` from the same directory.
+
+**Back up the key, certificates, database state and PostgreSQL data together.**
+Follow the [backup guide](SETUP.md#back-up-and-recover-your-deployment),
+preserving `private/token.key` in place of the ordinary deployment's `.env`.
+Do not share the extracted folder, run a second importer against the same
+mailboxes, or extract a new installer over an existing installation. If the
+key is lost, restore the original from a protected backup. A new key cannot
+decrypt the stored credentials.
+
+For an existing deployment follow the [upgrade guide](UPGRADE.md).
+Keep the original project, volume names, certificates and key. For remote
+access or operator-managed settings use the standard image setup below.
+
 ## Run a published version
 
 Each release publishes backend and frontend images to GHCR for `linux/amd64` and

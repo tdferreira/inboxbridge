@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvFileSource;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -26,8 +28,9 @@ import dev.inboxbridge.persistence.UserEmailAccountRepository;
 
 class MicrosoftOAuthServiceTest {
 
-    @Test
-    void buildAuthorizationUrlIncludesImapScopeAndTracksState() {
+    @ParameterizedTest
+    @CsvFileSource(resources = "/oauth-languages.csv")
+    void buildAuthorizationUrlIncludesImapScopeAndTracksState(String input, String expected) {
         MicrosoftOAuthService service = new MicrosoftOAuthService();
         service.config = new TestConfig(
                 new TestMicrosoft("consumers", "client-id", "client-secret", "https://localhost:3000/api/microsoft-oauth/callback"),
@@ -42,7 +45,7 @@ class MicrosoftOAuthServiceTest {
                 service.systemOAuthAppSettingsService = systemOAuthAppSettingsService(service.config);
                 service.oAuthCredentialService = oauthCredentialService();
 
-        String authorizationUrl = service.buildAuthorizationUrl("outlook-main-imap");
+        String authorizationUrl = service.buildAuthorizationUrl("outlook-main-imap", input);
         Map<String, String> params = queryParams(authorizationUrl);
 
         assertTrue(authorizationUrl.startsWith("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize"));
@@ -51,6 +54,10 @@ class MicrosoftOAuthServiceTest {
         assertEquals("offline_access https://outlook.office.com/IMAP.AccessAsUser.All", params.get("scope"));
 
         MicrosoftOAuthService.CallbackValidation callbackValidation = service.validateCallback(params.get("state"));
+        assertEquals(expected, callbackValidation.language());
+        String destination = service.buildDestinationAuthorizationUrl(1L, input);
+        assertEquals(expected, service.validateBrowserCallback(queryParams(destination).get("state")).language());
+        assertThrows(IllegalArgumentException.class, () -> service.validateBrowserCallback(null));
         assertEquals("outlook-main-imap", callbackValidation.sourceId());
         assertEquals("MAIL_ACCOUNT_0__OAUTH_REFRESH_TOKEN", callbackValidation.configKey());
     }

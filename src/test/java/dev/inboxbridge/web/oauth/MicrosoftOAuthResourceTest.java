@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvFileSource;
 
 import dev.inboxbridge.config.InboxBridgeConfig;
 import dev.inboxbridge.config.InboxBridgeConfig.Security.Auth;
@@ -107,20 +109,24 @@ class MicrosoftOAuthResourceTest {
                 response.getLocation());
     }
 
-    @Test
-    void callbackRedirectsPortugueseWhenStateLanguageIsPortuguese() {
+    @ParameterizedTest
+    @CsvFileSource(resources = "/oauth-languages.csv")
+    void callbackRedirectsInStateLanguage(String input, String expected) {
         MicrosoftOAuthResource resource = newResource(new FakeMicrosoftOAuthService() {
             @Override
             public BrowserCallbackValidation validateBrowserCallback(String state) {
-                return new BrowserCallbackValidation("outlook-main-imap", "MAIL_ACCOUNT_0__OAUTH_REFRESH_TOKEN", "pt", "Mail account outlook-main-imap");
+                return new BrowserCallbackValidation("outlook-main-imap", "MAIL_ACCOUNT_0__OAUTH_REFRESH_TOKEN", input, "Mail account outlook-main-imap");
             }
         });
 
         Response response = resource.callback("abc123", "state-1", null, null);
 
         assertEquals(
-                URI.create("/oauth/microsoft/callback?lang=pt-PT&code=abc123&state=state-1"),
+                URI.create("/oauth/microsoft/callback?lang=" + expected + "&code=abc123&state=state-1"),
                 response.getLocation());
+        Response denied = resource.callback(null, "state-1", "access_denied", null);
+        assertEquals(URI.create("/oauth/microsoft/callback?lang=" + expected + "&error=access_denied"),
+                denied.getLocation());
     }
 
     @Test

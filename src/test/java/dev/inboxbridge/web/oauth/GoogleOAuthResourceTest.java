@@ -8,6 +8,8 @@ import java.net.URI;
 import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvFileSource;
 
 import dev.inboxbridge.dto.GoogleTokenExchangeResponse;
 import dev.inboxbridge.dto.GoogleOAuthCodeRequest;
@@ -75,8 +77,9 @@ class GoogleOAuthResourceTest {
                 response.getLocation());
     }
 
-    @Test
-    void callbackRedirectsPortugueseStateToFrontendRoute() {
+    @ParameterizedTest
+    @CsvFileSource(resources = "/oauth-languages.csv")
+    void callbackRedirectsInStateLanguage(String input, String expected) {
         GoogleOAuthResource resource = newResource(new FakeGoogleOAuthService() {
             @Override
             public CallbackValidation validateCallback(String state) {
@@ -84,7 +87,7 @@ class GoogleOAuthResourceTest {
                         "gmail-destination",
                         "Conta Gmail",
                         "https://localhost:3000/api/google-oauth/callback",
-                        "pt");
+                        input);
             }
         });
 
@@ -92,8 +95,11 @@ class GoogleOAuthResourceTest {
 
         assertEquals(303, response.getStatus());
         assertEquals(
-                URI.create("/oauth/google/callback?lang=pt-PT&code=code-123&state=state-1"),
+                URI.create("/oauth/google/callback?lang=" + expected + "&code=code-123&state=state-1"),
                 response.getLocation());
+        Response denied = resource.callback(null, "state-1", "access_denied", null);
+        assertEquals(URI.create("/oauth/google/callback?lang=" + expected + "&error=access_denied"),
+                denied.getLocation());
     }
 
     private GoogleOAuthResource newResource(GoogleOAuthService oauthService) {
