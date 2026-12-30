@@ -2,6 +2,7 @@
 # Only run on a disposable GitHub runner. Never reuse a developer's Compose project.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+root=$PWD
 work=$(mktemp -d)
 unzip -q site/inboxbridge-quickstart.zip -d "$work"
 cd "$work/inboxbridge-quickstart"
@@ -36,3 +37,26 @@ healthy
 test "$first" == "$(sha256sum private/token.key)"
 bash start.sh stop
 echo 'Quick start passed with loopback HTTPS, no .env, private database and stable key.'
+
+# Exercise the other path on the page with a fresh project and the actual
+# generator. Keep its temporary configuration out of the checkout and logs.
+cd "$root"
+mkdir "$work/manual"
+cp -R quickstart-release/{docker,docker-compose.yml,docker-compose.images.yml} "$work/manual/"
+node --input-type=module - "$work/manual/.env" <<'JS'
+import { randomBytes } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
+import { generateEncryptionKey, generateEnvText } from './site/config-generator.mjs'
+const encryptionKey = generateEncryptionKey(randomBytes(32))
+writeFileSync(process.argv[2], generateEnvText({ encryptionKey }), { flag: 'wx', mode: 0o600 })
+JS
+cd "$work/manual"
+export INBOXBRIDGE_BACKEND_IMAGE=ghcr.io/tdferreira/inboxbridge-backend:v0.8.6
+export INBOXBRIDGE_FRONTEND_IMAGE=ghcr.io/tdferreira/inboxbridge-frontend:v0.8.6
+docker compose -f docker-compose.yml -f docker-compose.images.yml up -d --no-build
+healthy
+test "$(docker port inboxbridge-admin 8443/tcp)" == 127.0.0.1:3000
+test -z "$(docker port inboxbridge)"
+test -z "$(docker port inboxbridge-postgres)"
+docker compose -f docker-compose.yml -f docker-compose.images.yml stop --timeout 120
+echo 'The manual image setup passed with the generated starter configuration.'

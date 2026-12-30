@@ -34,7 +34,13 @@ jobs:
       - name: Package the image-only quick start
         run: bash scripts/quick-start/package.sh
 
-      - name: Verify the published images with no environment file
+      - name: Set up Node.js for the browser configuration generator
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.0.1
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+
+      - name: Verify both installation paths with the published images
         run: bash scripts/quick-start/test.sh
 
   storage:
@@ -136,6 +142,9 @@ jobs:
         working-directory: admin-ui
         run: npm ci
 
+      - name: Validate GitHub Pages site generator
+        run: node site/test-config-generator.mjs
+
       - name: Run frontend tests
         working-directory: admin-ui
         run: npm run test:run
@@ -165,9 +174,6 @@ jobs:
           LEGACY_DUMP="$RUNNER_TEMP/released.dump" sh scripts/release/smoke-images.sh
           LEGACY_DUMP="$RUNNER_TEMP/released.dump" bash scripts/validation/test-postgres18-compose.sh
           sh scripts/release/smoke-proxy-images.sh
-
-      - name: Validate GitHub Pages site generator
-        run: node site/test-config-generator.mjs
 
       - name: Test browser extensions
         run: |

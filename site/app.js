@@ -1,5 +1,5 @@
 import { buildEnvConfig, generateEncryptionKey, generateEnvText } from './config-generator.mjs'
-import { languageFlag, languageOptions, normalizeLocale, translate } from './i18n.mjs'
+import { languageFlag, languageName, languageOptions, loadLocale, translate } from './i18n.mjs'
 
 const form = document.querySelector('[data-env-generator]')
 const output = document.querySelector('[data-env-output]')
@@ -10,7 +10,13 @@ const languagePicker = document.querySelector('[data-language-picker]')
 const descriptionMeta = document.querySelector('meta[name="description"]')
 const pillboxRoots = Array.from(document.querySelectorAll('[data-pillbox]'))
 
-let language = normalizeLocale(window.localStorage.getItem('inboxbridge.language') || navigator.language)
+let preferred = navigator.language
+try {
+  preferred = window.localStorage.getItem('inboxbridge.language') || preferred
+} catch {
+  // Storage is optional in private windows.
+}
+let language = await loadLocale(preferred).catch(() => loadLocale('en'))
 
 function formState(formElement) {
   return {
@@ -66,9 +72,8 @@ function setFieldText(fieldId, labelKey, hintKey, placeholderKey = null) {
   }
   const hint = document.querySelector(`label[for="${fieldId}"] .info-hint`)
   if (hint) {
-    const label = translate(language, labelKey)
-    hint.setAttribute('aria-label', `${label} ${translate(language, 'language.label').toLowerCase() === 'language' ? 'help' : ''}`.trim())
     hint.dataset.hint = translate(language, hintKey)
+    hint.setAttribute('aria-label', hint.dataset.hint)
   }
   const input = document.getElementById(fieldId)
   if (input && placeholderKey) {
@@ -83,8 +88,8 @@ function setCheckboxText(fieldId, labelKey, hintKey) {
   }
   const hint = document.querySelector(`label[for="${fieldId}"] .info-hint`)
   if (hint) {
-    hint.setAttribute('aria-label', `${translate(language, labelKey)} help`)
     hint.dataset.hint = translate(language, hintKey)
+    hint.setAttribute('aria-label', hint.dataset.hint)
   }
 }
 
@@ -141,7 +146,8 @@ function createPillbox(root) {
       const removeButton = document.createElement('button')
       removeButton.type = 'button'
       removeButton.className = 'site-pillbox-pill-remove'
-      removeButton.setAttribute('aria-label', `Remove ${value}`)
+      const key = hiddenInputId === 'sourceFolder' ? 'env.removeFolder' : 'env.removeSpamFolder'
+      removeButton.setAttribute('aria-label', translate(language, key, { folder: value }))
       removeButton.textContent = '×'
       removeButton.addEventListener('click', () => {
         updateValue(selectedValues().filter((entry) => entry.toLowerCase() !== value.toLowerCase()))
@@ -229,8 +235,18 @@ function applyTranslations() {
     ['.nav a[href="https://github.com/tdferreira/inboxbridge"]', 'nav.github'],
     ['.hero .eyebrow', 'hero.eyebrow'],
     ['.hero h1', 'hero.title'],
-    ['.hero-actions .button.primary', 'hero.repo'],
-    ['.hero-actions .button.secondary', 'hero.env'],
+    ['.hero-actions .button.primary', 'quick.title'],
+    ['.hero-actions .button.secondary', 'hero.repo'],
+    ['#quick-title', 'quick.title'],
+    ['.start-local h3', 'quick.local'],
+    ['.start-local p', 'quick.run'],
+    ['.start-local .button', 'quick.download'],
+    ['.start-backup', 'quick.backup'],
+    ['.start-local .start-docs', 'quick.guide'],
+    ['.start-manual h3', 'quick.manual'],
+    ['.start-manual p', 'quick.configure'],
+    ['.start-manual .button', 'hero.env'],
+    ['.start-manual .start-docs', 'quick.guide'],
     ['.hero-card-grid details:nth-of-type(1) .mini-kicker', 'hero.sources.kicker'],
     ['.hero-card-grid details:nth-of-type(1) h2', 'hero.sources.title'],
     ['.hero-card-grid details:nth-of-type(1) p', 'hero.sources.body'],
@@ -430,6 +446,9 @@ function applyTranslations() {
   setFieldText('sourceCustomLabel', 'env.field.sourceCustomLabel', 'env.hint.sourceCustomLabel', 'env.placeholder.sourceCustomLabel')
   setFieldText('sourceFolderLabelMappings', 'env.field.sourceFolderLabelMappings', 'env.hint.sourceFolderLabelMappings', 'env.placeholder.sourceFolderLabelMappings')
   setFieldText('sourceSpamJunkStrategy', 'env.field.sourceSpamJunkStrategy', 'env.hint.sourceSpamJunkStrategy')
+  setSelectOptionText('sourceAuthMethod', [['PASSWORD', 'env.option.password']])
+  setSelectOptionText('sourceOauthProvider', [['NONE', 'env.option.none']])
+  setSelectOptionText('sourceFetchMode', [['POLLING', 'env.option.polling']])
   setSelectOptionText('sourceSpamJunkStrategy', [
     ['IGNORE', 'env.option.sourceSpamJunkStrategy.ignore'],
     ['IMPORT_NORMAL', 'env.option.sourceSpamJunkStrategy.importNormal'],
@@ -513,7 +532,7 @@ function renderLanguagePicker() {
     return
   }
 
-  languagePicker.innerHTML = ''
+  languagePicker.replaceChildren()
 
   const menu = document.createElement('div')
   menu.className = 'fetcher-menu language-menu-panel'
@@ -525,62 +544,93 @@ function renderLanguagePicker() {
   button.className = 'language-menu-button'
   button.setAttribute('aria-haspopup', 'menu')
   button.setAttribute('aria-expanded', 'false')
-  button.setAttribute('aria-label', translate(language, 'language.label'))
 
-  function syncButton() {
-    button.innerHTML = `
-      <span aria-hidden="true" class="language-menu-button-flag">${languageFlag(language)}</span>
-      <span class="language-menu-button-text">${translate(language, `language.${language}`)}</span>
-      <span aria-hidden="true" class="language-menu-button-caret">▾</span>
-    `
-    button.setAttribute('aria-label', translate(language, 'language.label'))
+  function label(control, locale, prefix) {
+    const flag = document.createElement('span')
+    flag.className = `language-menu-${prefix}-flag`
+    flag.setAttribute('aria-hidden', 'true')
+    flag.textContent = languageFlag(locale)
+    const name = document.createElement('span')
+    name.className = prefix === 'button' ? 'language-menu-button-text' : 'language-menu-option-label'
+    name.lang = locale
+    name.textContent = languageName(locale)
+    control.replaceChildren(flag, name)
   }
 
-  function rebuildMenu() {
-    menu.innerHTML = ''
-    languageOptions.forEach((value) => {
-      const option = document.createElement('button')
-      option.type = 'button'
-      option.className = value === language ? 'language-menu-option language-menu-option-selected' : 'language-menu-option'
-      option.setAttribute('role', 'menuitemradio')
-      option.setAttribute('aria-pressed', value === language ? 'true' : 'false')
-      option.innerHTML = `
-        <span aria-hidden="true" class="language-menu-option-flag">${languageFlag(value)}</span>
-        <span class="language-menu-option-label">${translate(language, `language.${value}`)}</span>
-      `
-      option.addEventListener('click', () => {
-        language = value
-        window.localStorage.setItem('inboxbridge.language', language)
-        syncButton()
-        rebuildMenu()
-        applyTranslations()
-        if (form && output && copyButton && summary) {
-          render()
-        } else {
-          summary.textContent = translate(language, 'env.preparing')
-        }
-        menu.hidden = true
-        button.setAttribute('aria-expanded', 'false')
-      })
-      menu.append(option)
-    })
-  }
-
-  syncButton()
-  rebuildMenu()
-
-  button.addEventListener('click', () => {
-    const nextOpen = menu.hidden
-    menu.hidden = !nextOpen
-    button.setAttribute('aria-expanded', nextOpen ? 'true' : 'false')
-  })
-
-  document.addEventListener('mousedown', (event) => {
-    if (languagePicker.contains(event.target)) {
-      return
+  function syncSelection() {
+    label(button, language, 'button')
+    button.setAttribute('aria-label', `${translate(language, 'language.label')} · ${languageName(language)}`)
+    menu.setAttribute('aria-label', translate(language, 'language.label'))
+    for (const option of menu.children) {
+      const selected = option.lang === language
+      option.classList.toggle('language-menu-option-selected', selected)
+      option.setAttribute('aria-checked', String(selected))
     }
-    menu.hidden = true
-    button.setAttribute('aria-expanded', 'false')
+  }
+
+  function toggle(open) {
+    menu.hidden = !open
+    button.setAttribute('aria-expanded', String(open))
+    if (open) menu.querySelector('[aria-checked="true"]').focus()
+  }
+
+  // An earlier download must never replace a more recent selection.
+  let selection = 0
+  for (const locale of languageOptions) {
+    const option = document.createElement('button')
+    option.type = 'button'
+    option.lang = locale
+    option.className = 'language-menu-option'
+    option.setAttribute('role', 'menuitemradio')
+    label(option, locale, 'option')
+    option.addEventListener('click', async () => {
+      const request = ++selection
+      toggle(false)
+      button.focus()
+      try {
+        await loadLocale(locale)
+      } catch {
+        // Keep the currently loaded page usable if the network is unavailable.
+        if (request === selection) toggle(true)
+        return
+      }
+      if (request !== selection) return
+      language = locale
+      try {
+        window.localStorage.setItem('inboxbridge.language', language)
+      } catch {
+        // The page can still change language without storing a preference.
+      }
+      syncSelection()
+      applyTranslations()
+      if (form && output && copyButton && summary) render()
+    })
+    menu.append(option)
+  }
+  syncSelection()
+  button.addEventListener('click', () => toggle(menu.hidden))
+  menu.addEventListener('keydown', (event) => {
+    const items = [...menu.children]
+    const current = items.indexOf(document.activeElement)
+    const keys = {
+      ArrowDown: (current + 1) % items.length,
+      ArrowUp: (current + items.length - 1) % items.length,
+      Home: 0,
+      End: items.length - 1
+    }
+    if (event.key === 'Escape') {
+      toggle(false)
+      button.focus()
+    } else if (Object.hasOwn(keys, event.key)) {
+      event.preventDefault()
+      items[keys[event.key]].focus()
+    }
+  })
+  document.addEventListener('mousedown', (event) => {
+    if (!languagePicker.contains(event.target)) toggle(false)
+  })
+  languagePicker.addEventListener('focusout', (event) => {
+    if (!languagePicker.contains(event.relatedTarget)) toggle(false)
   })
 
   languagePicker.append(button, menu)

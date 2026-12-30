@@ -450,8 +450,8 @@ The admin UI and InboxBridge Go support the 24 official EU languages, Ukrainian,
 Japanese and Simplified Chinese. Portuguese has separate Portugal and Brazil
 catalogs. The language menu uses each language’s own name. Chinese tags,
 including `zh-Hant`, `zh-TW` and `yue`, all use `zh`. Japanese and the other
-new languages retain `/` and `/admin`. The public site and extensions have
-independent translation catalogs.
+new languages retain `/` and `/admin`. GitHub Pages mirrors these locales with separate site
+messages. The browser extensions have independent translation catalogs.
 
 When changing `src/lib/i18n/locales/en.js`, update every translation in the
 same key order, retaining every placeholder including repetitions. From
