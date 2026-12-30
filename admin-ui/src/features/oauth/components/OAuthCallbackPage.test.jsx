@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { translate } from '@/lib/i18n'
 import OAuthCallbackPage from './OAuthCallbackPage'
 import { jsonResponse } from '@/test/appTestHelpers'
 
@@ -9,6 +10,22 @@ describe('OAuthCallbackPage', () => {
     vi.restoreAllMocks()
     window.localStorage.clear()
   })
+
+  it.each([['google', 'ja-JP', 'ja'], ['microsoft', 'zh-Hant', 'zh']])(
+    'renders the %s callback in the state language',
+    async (provider, tag, locale) => {
+      window.localStorage.setItem('inboxbridge.language', 'en')
+      render(
+        <MemoryRouter initialEntries={[`/oauth/${provider}/callback?error=access_denied&lang=${tag}`]}>
+          <OAuthCallbackPage provider={provider} />
+        </MemoryRouter>
+      )
+      const message = translate(locale, `oauth.${provider}.accessDenied`)
+      expect(message).not.toBe(translate('en', `oauth.${provider}.accessDenied`))
+      expect(await screen.findByText(message)).toBeInTheDocument()
+      expect(document.documentElement.lang).toBe(locale)
+    }
+  )
 
   it('renders the Google callback flow in Portuguese and exchanges automatically', async () => {
     const fetchSpy = vi.fn().mockResolvedValue(jsonResponse({

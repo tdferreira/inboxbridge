@@ -117,7 +117,7 @@ public class MicrosoftOAuthService {
         purgeExpiredStates();
 
         String state = UUID.randomUUID().toString();
-        pendingStates.put(state, new PendingState(sourceRef, normalizeLanguage(language), Instant.now().plus(STATE_TTL)));
+        pendingStates.put(state, new PendingState(sourceRef, OAuthLanguage.normalize(language), Instant.now().plus(STATE_TTL)));
 
         return authorizationEndpoint()
                 + "?response_type=code"
@@ -138,7 +138,7 @@ public class MicrosoftOAuthService {
         purgeExpiredStates();
 
         String state = UUID.randomUUID().toString();
-        pendingDestinationStates.put(state, new PendingDestinationState(userId, normalizeLanguage(language), Instant.now().plus(STATE_TTL)));
+        pendingDestinationStates.put(state, new PendingDestinationState(userId, OAuthLanguage.normalize(language), Instant.now().plus(STATE_TTL)));
 
         return authorizationEndpoint()
                 + "?response_type=code"
@@ -161,6 +161,9 @@ public class MicrosoftOAuthService {
     }
 
     public BrowserCallbackValidation validateBrowserCallback(String state) {
+        if (state == null || state.isBlank()) {
+            throw new IllegalArgumentException("Invalid or expired OAuth state");
+        }
         PendingState pendingState = pendingStates.get(state);
         if (pendingState != null && Instant.now().isBefore(pendingState.expiresAt())) {
             return new BrowserCallbackValidation(
@@ -234,32 +237,6 @@ public class MicrosoftOAuthService {
         if (oAuthCredentialService.secureStorageConfigured()) {
             oAuthCredentialService.deleteMicrosoftCredential(subjectKey);
         }
-    }
-
-    private String normalizeLanguage(String language) {
-        if (language == null || language.isBlank()) {
-            return "en";
-        }
-        String normalized = language.trim().toLowerCase();
-        if ("fr".equals(normalized) || normalized.startsWith("fr-")) {
-            return "fr";
-        }
-        if ("de".equals(normalized) || normalized.startsWith("de-")) {
-            return "de";
-        }
-        if ("es".equals(normalized) || normalized.startsWith("es-")) {
-            return "es";
-        }
-        if ("pt-pt".equals(normalized)) {
-            return "pt-PT";
-        }
-        if ("pt-br".equals(normalized)) {
-            return "pt-BR";
-        }
-        if ("pt".equals(normalized) || normalized.startsWith("pt-")) {
-            return "pt-PT";
-        }
-        return "en";
     }
 
     @Transactional

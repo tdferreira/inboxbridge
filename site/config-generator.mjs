@@ -158,6 +158,7 @@ export function generateEnvText(rawInput = {}) {
     `JDBC_PASSWORD=${config.jdbcPassword}`,
     `PUBLIC_HOSTNAME=${config.publicHostname}`,
     `PUBLIC_PORT=${config.publicPort}`,
+    ...(config.publicHostname === 'localhost' ? ['PUBLIC_BIND_ADDRESS=127.0.0.1'] : []),
     `SECURITY_TOKEN_ENCRYPTION_KEY=${config.encryptionKey}`,
     `SECURITY_TOKEN_ENCRYPTION_KEY_ID=${config.encryptionKeyId}`,
     `SECURITY_PASSKEY_RP_ID=${config.hostname}`

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import UserManagementSection from './UserManagementSection'
-import { translate } from '@/lib/i18n'
+import { languageOptions, translate, translationCatalog } from '@/lib/i18n'
 
 function renderUi(overrides = {}) {
   const locale = overrides.locale || 'en'
@@ -136,15 +136,24 @@ describe('UserManagementSection', () => {
     expect(within(menu).getByRole('button', { name: 'Reset password' })).toBeInTheDocument()
   })
 
-  it('renders translated subsection titles inside the expanded user pane', () => {
+  it('renders European Portuguese subsection titles inside the expanded user pane', () => {
     renderUi({ locale: 'pt-PT' })
 
     expect(screen.getByText('Modo de implementação')).toBeInTheDocument()
     expect(screen.getByText('Estão ativadas várias contas de utilizador para esta implementação.')).toBeInTheDocument()
     expect(screen.getByText('Configuração do utilizador')).toBeInTheDocument()
-    const gmailSectionTitle = screen.getByText('Caixa de destino')
+    expect(screen.getByText('Caixa de destino')).toBeInTheDocument()
     expect(screen.getByText('Contas de email de origem')).toBeInTheDocument()
-    expect(gmailSectionTitle.parentElement).toHaveTextContent('Provider: GMAIL_API')
+  })
+
+  it.each(languageOptions)('renders the destination provider in %s without translating its identifier', (locale) => {
+    renderUi({ locale })
+
+    // Read the catalog directly so an English fallback in translate() cannot mask a missing key.
+    const catalog = translationCatalog[locale]
+    const title = screen.getByText(catalog['users.destinationSection'])
+    const expected = catalog['users.destinationProvider'].replace('{value}', 'GMAIL_API')
+    expect(title.closest('section')).toHaveTextContent(expected)
   })
 
   it('shows a refresh indicator while the users section reloads', () => {

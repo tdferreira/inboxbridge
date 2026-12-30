@@ -26,7 +26,7 @@ html {
 
 body {
   margin: 0;
-  font-family: 'Space Grotesk', 'Avenir Next', sans-serif;
+  font-family: 'Space Grotesk', 'Avenir Next', system-ui, 'Hiragino Sans', 'Yu Gothic', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK JP', 'Noto Sans CJK SC', sans-serif;
   color: var(--ink);
   background:
     radial-gradient(circle at top left, rgba(182, 70, 27, 0.18), transparent 28rem),
@@ -62,7 +62,8 @@ a {
   margin-left: auto;
   flex-wrap: nowrap;
   justify-content: flex-end;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .brand {
@@ -101,7 +102,8 @@ a {
 }
 
 .brand-copy {
-  min-width: 0;
+  min-width: min(13rem, 42vw);
+  overflow-wrap: anywhere;
 }
 
 .brand-copy span {
@@ -111,7 +113,8 @@ a {
 
 .nav {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 0.75rem;
   align-items: center;
 }
@@ -180,7 +183,10 @@ a {
   right: 0;
   top: calc(100% + 0.55rem);
   z-index: 50;
-  min-width: min(280px, calc(100vw - 24px));
+  min-width: min(280px, calc(100vw - 32px));
+  max-height: min(65vh, 30rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.45rem;
   border-radius: 16px;
   border: 1px solid rgba(20, 33, 61, 0.12);
@@ -260,11 +266,57 @@ a {
   max-width: 58ch;
 }
 
-.hero-actions {
+.hero-actions,
+.start-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.9rem;
   margin-top: 1.5rem;
+}
+
+.start-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.start-options article {
+  min-width: 0;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border-radius: var(--radius);
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+
+.start-options .start-local {
+  border-top: 4px solid var(--accent);
+}
+
+.start-options h3 {
+  margin-top: 0;
+  font-size: 1.35rem;
+}
+
+.start-options p {
+  line-height: 1.55;
+}
+
+.start-options pre {
+  padding: 1rem;
+  background: var(--ink);
+  color: white;
+  border-radius: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.start-actions {
+  align-items: center;
+}
+
+.start-backup {
+  color: var(--ink-soft);
 }
 
 .button {
@@ -1344,6 +1396,7 @@ a {
   }
 
   .nav {
+    justify-content: flex-start;
     grid-column: 1 / -1;
     grid-row: 2;
     width: 100%;
@@ -1367,7 +1420,7 @@ a {
   .language-menu-panel {
     right: 0;
     left: auto;
-    min-width: min(320px, calc(100vw - 24px));
+    min-width: min(320px, calc(100vw - 32px));
   }
 
   .dual-input-row,
