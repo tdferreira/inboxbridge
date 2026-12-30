@@ -9,3 +9,7 @@
   an unsupported layout or failed recovery blocks the upgrade.
 - CI and release checks now simulate a forced stop, verify committed data
   after recovery and compare the original files before and after the upgrade.
+- The admin UI and [project site](https://tdferreira.github.io/inboxbridge/)
+  now support 28 locales. The site refreshes both Docker setup options
+  automatically after a successful release. Each [local installer](CONTAINERS.md#local-quick-start)
+  keeps the verified image pair for that release. Use it only for new installations.

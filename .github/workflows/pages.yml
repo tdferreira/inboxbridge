@@ -4,46 +4,81 @@ on:
   push:
     branches:
       - main
+  # Releases created by GITHUB_TOKEN need a workflow completion trigger.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    timeout-minutes: 12
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
 
-      - name: Check out the runtime scripts matching the pinned v0.8.6 images
+      - name: Select the latest published stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/tdferreira/inboxbridge/releases/latest | python3 scripts/quick-start/release.py --select)
+          echo "QUICKSTART_TAG=$tag" >> "$GITHUB_ENV"
+
+      - name: Check out the matching runtime scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: tdferreira/inboxbridge
-          ref: ee7a4fe9bd7c8adca97177f473a815ab5832b3a9
+          ref: refs/tags/${{ env.QUICKSTART_TAG }}
           path: quickstart-release
           sparse-checkout: docker
           persist-credentials: false
 
+      - name: Test release selection and image checks
+        run: python3 scripts/quick-start/test-release.py
+
       - name: Package the image-only quick start
         run: bash scripts/quick-start/package.sh
 
-      - name: Set up Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Set up Node.js for the browser configuration generator
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.0.1
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+
+      - name: Verify both installation paths with the published images
+        run: bash scripts/quick-start/test.sh
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: ./site
+
+  deploy:
+    needs: build
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       - name: Deploy to GitHub Pages
         id: deployment

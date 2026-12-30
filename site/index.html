@@ -136,7 +136,7 @@
 
       <section class="section" id="quick-start" aria-labelledby="quick-title">
         <div class="shell">
-          <div class="eyebrow">v0.8.6 · Linux / macOS · amd64 / arm64 · Docker Compose ≥ 2.24.4 · Bash · OpenSSL</div>
+          <div class="eyebrow">vX.Y.Z · Linux / macOS · amd64 / arm64 · Docker Compose ≥ 2.24.4 · Bash · OpenSSL</div>
           <h2 id="quick-title">Docker quick start</h2>
           <div class="start-options">
             <article class="start-local">
@@ -154,12 +154,12 @@
               <h3>Minimal .env</h3>
               <p>Use the release bundle and the matching image tags. Set the encryption key in .env and configure mailboxes in the admin UI.</p>
               <div class="start-actions">
-                <a href="https://github.com/tdferreira/inboxbridge/releases/download/v0.8.6/inboxbridge-v0.8.6.zip">inboxbridge-v0.8.6.zip</a>
+                <a href="https://github.com/tdferreira/inboxbridge/releases/download/vX.Y.Z/inboxbridge-vX.Y.Z.zip">inboxbridge-vX.Y.Z.zip</a>
                 <a class="button secondary" href="#env-generator">Generate .env</a>
-                <a class="start-docs" href="https://github.com/tdferreira/inboxbridge/blob/v0.8.6/docs/CONTAINERS.md#run-a-published-version">Image setup guide</a>
+                <a class="start-docs" href="https://github.com/tdferreira/inboxbridge/blob/vX.Y.Z/docs/CONTAINERS.md#run-a-published-version">Image setup guide</a>
               </div>
-              <pre><code>export INBOXBRIDGE_BACKEND_IMAGE=ghcr.io/tdferreira/inboxbridge-backend:v0.8.6
-export INBOXBRIDGE_FRONTEND_IMAGE=ghcr.io/tdferreira/inboxbridge-frontend:v0.8.6
+              <pre><code>export INBOXBRIDGE_BACKEND_IMAGE=ghcr.io/tdferreira/inboxbridge-backend:vX.Y.Z
+export INBOXBRIDGE_FRONTEND_IMAGE=ghcr.io/tdferreira/inboxbridge-frontend:vX.Y.Z
 docker compose -f docker-compose.yml -f docker-compose.images.yml up -d --no-build</code></pre>
             </article>
           </div>

@@ -1742,10 +1742,13 @@ available to check catalog and DOM parity, including switching languages
 without changing configuration values.
 
 The primary Docker path is a new loopback-only installation. The manual
-image setup and browser generator remain available. Pages and CI package
-the runtime files from the same fixed release as the two pinned GHCR images.
-Update the checkout SHA in both workflows, both digests, the site copy and
-the installation guide together when changing that release. The archive is
-generated during deployment and must never contain a key, .env or user data.
-CI starts the downloaded image pair both with and without a generated
-configuration, checking private ports and key persistence on an isolated runner. Never replace a key to work around missing state.
+image setup and browser generator remain available. On main pushes and
+after successful Release workflows, Pages queries the latest published
+stable release, checks out the matching runtime files, and renders the
+vX.Y.Z placeholders in the static page and local Compose override. Both
+GHCR version tags must match the corresponding commit tags and support
+Linux amd64 and arm64. Each installer pins the verified digests.
+Never hard-code a release in the site, installer or CI. The generated ZIP
+must never contain a key, .env or user data. CI and Pages start both setup
+paths on an isolated runner before deployment. Failed checks leave the
+previous site in place. Never replace a key to work around missing state.
