@@ -970,6 +970,11 @@ Fork patches use tags like `ja-v0.8.6-r1` or `zh-v0.8.6-r1`. The shared
 locale prefixes, checks the frontend package version, tests the frontend,
 and smoke-tests it with the matching official backend before publishing
 only `ghcr.io/<owner>/<repo>-frontend-<locale>:<patch-tag>` for amd64/arm64.
+After building `admin-ui/dist`, run `python3 scripts/ja-patch/frontend_image.py prepare`
+without arguments. Both Docker builds use the new `.locale-frontend-context/`
+at the repository root. Preparation refuses to reuse an existing path, so
+inspect and remove any previous context before running it again.
+
 The same image also gets version and commit aliases such as `v0.8.6-ja.1`
 and `sha-<commit>`. Manual dispatch requires an existing patch tag as the
 workflow ref. Only stable versions are supported. The inherited `v*` Git tag workflow is separate. Upstream backends without the new

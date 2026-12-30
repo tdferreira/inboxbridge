@@ -78,12 +78,12 @@ jobs:
           BACKEND_IMAGE: ${{ steps.images.outputs.backend }}
           FRONTEND_IMAGE: inboxbridge-frontend:patch-check
         run: |
-          python3 scripts/ja-patch/frontend_image.py prepare "$RUNNER_TEMP/frontend"
+          python3 scripts/ja-patch/frontend_image.py prepare
           docker pull "$BACKEND_IMAGE"
           docker build --file docker/release/Dockerfile.frontend \
             --build-arg SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --build-arg REVISION="$REVISION" --build-arg VERSION="$GITHUB_REF_NAME" \
-            --tag "$FRONTEND_IMAGE" "$RUNNER_TEMP/frontend"
+            --tag "$FRONTEND_IMAGE" .locale-frontend-context
           sh scripts/release/smoke-images.sh
 
       - name: Set up QEMU
@@ -111,5 +111,5 @@ jobs:
             --build-arg SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --build-arg REVISION="$REVISION" --build-arg VERSION="$GITHUB_REF_NAME" \
             --tag "$FRONTEND_IMAGE" --tag "$VERSIONED_IMAGE" --tag "$COMMIT_IMAGE" \
-            --provenance=true --sbom=true --push "$RUNNER_TEMP/frontend"
+            --provenance=true --sbom=true --push .locale-frontend-context
           printf 'Published %s, %s and %s\n' "$FRONTEND_IMAGE" "$VERSIONED_IMAGE" "$COMMIT_IMAGE" >> "$GITHUB_STEP_SUMMARY"

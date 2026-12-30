@@ -4,6 +4,8 @@ from contextlib import redirect_stdout
 import io
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -109,17 +111,34 @@ class FrontendTests(unittest.TestCase):
                     'xx-v1.2.3-r1', 'ja-v1.2.3-r' + '1' * 128]:
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 frontend_image.metadata('example/fork', tag, '1.2.3', 'a' * 40)
-        for repo in ['repo', '../fork', 'example/repo\nother=bad', 'owner/repo:tag']:
-            with self.subTest(repo=repo), self.assertRaises(ValueError):
-                frontend_image.metadata(repo, 'ja-v1.2.3-r1', '1.2.3', 'a' * 40)
 
         with self.assertRaises(ValueError):
             frontend_image.metadata('example/fork', 'ja-v1.2.3-r1', '1.2.3', 'HEAD')
 
-    def test_frontend_only_context(self):
+    def test_repository_components(self):
+        images = frontend_image.metadata('My-Team/Inbox.Bridge_2-fork', 'ja-v1.2.3-r1', '1.2.3', 'a' * 40)
+        self.assertEqual(images['frontend'], 'ghcr.io/my-team/inbox.bridge_2-fork-frontend-ja:ja-v1.2.3-r1')
+        for repo in ['repo', '../fork', 'example/repo\nother=bad', 'owner/repo:tag',
+                     '/fork', 'owner/', 'owner/path/fork', 'owner//fork', '-owner/fork',
+                     'owner-/fork', 'bad_owner/fork', 'owner/.fork', 'owner/fork-',
+                     'owner/fork._test', 'owner/fořk', 'öwner/fork', 'owner/' + 'a.' * 5000]:
+            with self.subTest(repo=repo), self.assertRaises(ValueError):
+                frontend_image.metadata(repo, 'ja-v1.2.3-r1', '1.2.3', 'a' * 40)
+
+    def test_prepare_rejects_cli_destinations(self):
         with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / 'custom'
+            result = subprocess.run(
+                [sys.executable, frontend_image.__file__, 'prepare', str(destination)],
+                cwd=tmp, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn('unrecognized arguments', result.stderr)
+            self.assertFalse(destination.exists())
+
+    def test_frontend_only_context(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(frontend_image, 'ROOT', Path(tmp)):
             root = Path(tmp)
-            out = root / 'context'
+            out = root / '.locale-frontend-context'
             for name in ['LICENSE', 'target/quarkus-app/app.jar', 'admin-ui/src/main.jsx',
                          'admin-ui/nginx.conf', 'admin-ui/nginx-main.conf', 'admin-ui/dist/index.html',
                          'admin-ui/dist/assets/app.js', 'docker/release/ingress/entrypoint.sh',
@@ -130,16 +149,26 @@ class FrontendTests(unittest.TestCase):
             link = root / 'admin-ui/dist/outside'
             link.symlink_to(root / 'target')
             with self.assertRaises(ValueError):
-                frontend_image.prepare(out, root)
+                frontend_image.prepare()
+            self.assertFalse(out.exists())
             link.unlink()
-            frontend_image.prepare(out, root)
+            for target in [root / 'target', root / 'missing', root / 'admin-ui/dist']:
+                with self.subTest(target=target):
+                    out.symlink_to(target)
+                    with self.assertRaises(ValueError):
+                        frontend_image.prepare()
+                    self.assertTrue(out.is_symlink())
+                    self.assertFalse((target / 'frontend').exists())
+                    out.unlink()
+            frontend_image.prepare()
             self.assertEqual({str(p.relative_to(out)) for p in out.rglob('*') if p.is_file()},
                              {'LICENSE', 'frontend/index.html', 'frontend/assets/app.js', 'nginx.conf',
                               'nginx-main.conf', 'ingress/default.conf.template', 'ingress/entrypoint.sh'})
+            index = out / 'frontend/index.html'
+            index.write_text('existing')
             with self.assertRaises(ValueError):
-                frontend_image.prepare(out, root)
-            with self.assertRaises(ValueError):
-                frontend_image.prepare(root / 'admin-ui/dist/recursive', root)
+                frontend_image.prepare()
+            self.assertEqual(index.read_text(), 'existing')
 
     def test_workflow_smokes_before_publishing_only_frontend(self):
         workflow = (ja_catalog.ROOT / '.github/workflows/ja-frontend-image.yml').read_text()
@@ -147,6 +176,9 @@ class FrontendTests(unittest.TestCase):
             self.assertIn(f"      - '{locale}-v*'", workflow)
         self.assertNotIn("'v*'", workflow)
         self.assertNotIn('Dockerfile.backend', workflow)
+        self.assertIn('python3 scripts/ja-patch/frontend_image.py prepare\n', workflow)
+        self.assertIn('--tag "$FRONTEND_IMAGE" .locale-frontend-context\n', workflow)
+        self.assertIn('--push .locale-frontend-context\n', workflow)
         self.assertIn('linux/amd64,linux/arm64', workflow)
         self.assertLess(workflow.index('smoke-images.sh'), workflow.index('--push'))
 

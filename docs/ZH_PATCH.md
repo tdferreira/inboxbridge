@@ -39,6 +39,11 @@ python3 scripts/ja-patch/test_ja_patch.py
 出现未知键、空译文或占位符不匹配时不会写入。若键名不变而英文原文有改动，
 需要人工核对译文。在登录页、偏好设置、`/admin` 和 `/remote` 测试语言切换。
 
+如需在本地检查构建上下文，请在生成 `admin-ui/dist` 后运行
+`python3 scripts/ja-patch/frontend_image.py prepare`，无需指定输出路径。
+该命令在仓库根目录新建 `.locale-frontend-context/`，工作流在冒烟测试和发布时
+都使用此目录构建镜像。如果该路径已存在，命令会停止。再次运行前请检查并删除上次的输出。
+
 ## 发布
 
 在自己的仓库中启用 GitHub Actions 并允许写入 GHCR 软件包。

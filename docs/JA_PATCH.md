@@ -42,6 +42,12 @@ python3 scripts/ja-patch/test_ja_patch.py
 同じキーの英語原文だけが変わった場合は手動で見直してください。
 ログイン画面、設定、`/admin`、`/remote` で表示と切り替えを確認します。
 
+ローカルでビルド用のファイルを確認するには、`admin-ui/dist` の生成後に
+`python3 scripts/ja-patch/frontend_image.py prepare` を引数なしで実行します。
+リポジトリ直下に `.locale-frontend-context/` が作成されます。ワークフローでは
+動作確認用と公開用の両方のビルドにこのディレクトリを使います。
+既存のパスは上書きしないため、再実行前に前回の出力を確認して削除してください。
+
 ## 公開
 
 フォークで GitHub Actions を有効にし、GHCR へのパッケージ書き込みを許可します。

@@ -29,6 +29,7 @@ gitleaks-report.*
 certs/*
 !certs/.gitkeep
 admin-ui/node_modules/
+/.locale-frontend-context/
 admin-ui/dist/
 admin-ui/coverage/
 browser-extensions/*/dist/
