@@ -30,15 +30,24 @@ an explicit PostgreSQL 18 volume, keep its override and volume selection.
    ```sh
    release=vX.Y.Z
    sha256sum -c "inboxbridge-${release}.sha256" &&
-     docker compose down &&
+     docker compose down --timeout 120 &&
      unzip -o "inboxbridge-${release}.zip" &&
-     docker compose up -d
+     bash scripts/upgrade.sh
    ```
 
-   If the verified files are already installed, use
-   `docker compose down && docker compose up -d`. For [prebuilt images](CONTAINERS.md#run-a-published-version),
-   update both image references together and keep all existing Compose
-   overrides, including any PostgreSQL 18 selection.
+   If the files are already installed, run `bash scripts/upgrade.sh` in the
+   original project directory. Keep any custom `COMPOSE_PROJECT_NAME` and
+   `COMPOSE_FILE`. For [prebuilt images](CONTAINERS.md#run-a-published-version),
+   update both image references and use `bash scripts/upgrade.sh --no-build`
+   with the same overrides. Keep any explicit database volume selection.
+
+   The script stops the project and checks Docker for other users of the old
+   volume. If a stock PostgreSQL 16 primary stopped abruptly, it replays WAL
+   on a private copy and checks the result before migration. Disable automated
+   restarts and keep all other writers stopped until acceptance. Do not start
+   another upgrade in parallel. Plain `docker compose down && docker compose up -d`
+   still handles a clean shutdown. It cannot verify an interrupted volume
+   across containers and will direct you to the script.
 
 4. Check `docker compose ps -a`. Both `postgres-export` and `postgres-restore`
    should exit with code 0 and PostgreSQL should be healthy. Sign in with

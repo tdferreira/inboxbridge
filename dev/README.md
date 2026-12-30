@@ -60,7 +60,11 @@ This setup builds modified sources. The sibling inboxbridge-containers repositor
 continues to package official releases; its release manifest and published image
 tags are not modified by local development.
 
-Before upgrading, run `./scripts/dev down`. The development stack migrates
+Before upgrading, run `./scripts/dev down`. The `up` command now stops the
+development project first and uses the host upgrade checks. Keep other
+volume users stopped. To rehearse an interrupted 16 primary with synthetic
+data only, run `bash scripts/validation/test-postgres18-compose.sh --crash`.
+ The development stack migrates
 the old `database` volume (including nested `pgdata`) to `database18` using
 the same offline workers. Keep both volumes and the project name. TLS keys are staged
 outside the database volume. A reused CA signals an existing installation.

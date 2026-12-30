@@ -225,8 +225,8 @@ including any custom `-p` or `COMPOSE_PROJECT_NAME`. The standard stack
 Read the storage requirements below before stopping the old stack.
 Never change just the image tag.
 
-After installing the new files, the standard source deployment supports
-`docker compose down && docker compose up -d` with no extra upgrade flags.
+After installing the new files, run `bash scripts/upgrade.sh` in the deployment
+directory. Set `COMPOSE_PROJECT_NAME` if you previously passed a custom `-p`.
 Compose rebuilds the two applications from those files. These commands do
 not download a release. For prebuilt images, select the matching new backend
 and frontend tags or digests and keep using the image override.
@@ -237,14 +237,14 @@ and frontend tags or digests and keep using the image override.
 
    ```bash
    sha256sum -c inboxbridge-vX.Y.Z.sha256
-   docker compose down
+   docker compose down --timeout 120
    ```
 
 4. Extract the new bundle into the existing deployment directory. It deliberately does not include your `.env` or generated certificates, so those local files remain in place:
 
    ```bash
    unzip -o inboxbridge-vX.Y.Z.zip
-   docker compose up -d
+   bash scripts/upgrade.sh
    ```
 
 5. Open the admin UI and confirm that its displayed version is `X.Y.Z`. Docker Compose starts PostgreSQL first and InboxBridge applies its database migrations during startup; do not restore an older database schema over a successful newer migration. If the version does not change, confirm that the browser is not using a cached page and inspect `docker compose ps` / `docker compose logs inboxbridge inboxbridge-admin`.
@@ -290,7 +290,21 @@ then applies pending schema migrations. Both volumes must remain available.
 Keep backups off-host and plan for downtime and extra disk space. Confirm
 you have the original volume and check user and import counts beforehand.
 
-After `docker compose down && docker compose up -d`, inspect the result
+For a stopped installation with an interrupted PostgreSQL 16 primary, use
+`bash scripts/upgrade.sh` (add `--no-build` for prebuilt images). It checks
+the actual Docker mounts on the host. A stale PID file alone cannot prove
+that a server is offline. Keep the old server, automatic restarts and
+other users of the volume stopped throughout the upgrade. These checks
+cannot exclude writers outside Docker or prevent another administrator
+from starting a server. Use only a standard local named volume.
+
+The worker compares the files including WAL, removes the stale PID file
+only on the disposable copy, lets PostgreSQL 16 recover and stops it cleanly.
+If recovery fails, preserve the original and consult the logs. Never remove
+the original PID file, use pg_resetwal or delete an incomplete target.
+Plain Compose keeps its clean-shutdown requirement for the initial transfer.
+
+After the upgrade, inspect the result
 before resuming polling or accepting writes.
 
 ```bash

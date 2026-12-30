@@ -306,7 +306,12 @@ The standard [PostgreSQL 18 deployment](SETUP.md#postgresql-16-to-18)
 uses `postgres18_data` at `/var/lib/postgresql` and keeps the historical
 `postgres_data` volume read-only. Two offline services run before the server.
 The 16 worker detects root and nested layouts and exports a private copy
-of a cleanly stopped source. The 18 worker restores and checks a canonical
+of a cleanly stopped source. For interrupted primaries the host upgrade
+command checks local volume users before each worker and before activation.
+The isolated 16 worker compares file digests, recovers only its anonymous
+copy and verifies a clean stop and matching identity before export.
+Plain Compose has no Docker socket and refuses an ambiguous live PID.
+The 18 worker restores and checks a canonical
 data manifest. It records the target identifier after a clean shutdown.
 Later starts check the source control file, both system identifiers and
 restore markers. A partial target, changed original or missing active

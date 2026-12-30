@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/hybrid-tls-dependency-refresh
+      - fix/pg16-crash-recovery-v0.8.7
   pull_request:
   workflow_dispatch:
 
@@ -54,6 +55,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Rehearse interrupted PostgreSQL 16 recovery
+        run: bash scripts/validation/test-postgres18-compose.sh --crash
 
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
