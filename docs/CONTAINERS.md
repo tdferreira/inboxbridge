@@ -75,8 +75,15 @@ certificate mounts, configuration and PostgreSQL storage. `--no-build` prevents
 compilation even though the base Compose file also supports source builds.
 Follow the [upgrade checklist](UPGRADE.md) before changing image references.
 Back up the database and preserve encryption/vault material before upgrades.
-Standard deployments migrate to PostgreSQL 18 when the new Compose files
-are installed. Only if you previously selected an external 18 volume with
+For a standard installation using the image override, the upgrade command
+selects migration workers automatically. Keep your original project name
+and any additional overrides. For example, on Linux or macOS run
+
+```sh
+COMPOSE_FILE=docker-compose.yml:docker-compose.images.yml bash scripts/upgrade.sh --no-build
+```
+
+Only if you previously selected an external 18 volume with
 `INBOXBRIDGE_POSTGRES18_VOLUME`, append
 `-f docker/compose.postgres18.yaml` after the image override and before the
 subcommand in both commands above. Explicit file arguments replace `COMPOSE_FILE`.

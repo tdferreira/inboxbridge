@@ -63,7 +63,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Run isolated storage upgrade
+      - name: Verify on-demand migration and worker-free restart
         run: bash scripts/validation/test-postgres18-compose.sh --database-only
 
   build:
@@ -97,7 +97,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Rehearse interrupted PostgreSQL 16 recovery
+      - name: Rehearse on-demand interrupted PostgreSQL 16 recovery
         run: bash scripts/validation/test-postgres18-compose.sh --crash
 
       - name: Set up Java

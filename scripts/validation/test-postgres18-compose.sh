@@ -39,7 +39,7 @@ cleanup() {
 trap cleanup EXIT
 report_failure() {
   echo "Disposable Compose rehearsal failed at line $1" >&2
-  docker compose logs --tail 40 postgres-export postgres-restore postgres >&2 || true
+  docker compose logs --tail 40 postgres >&2 || true
 }
 trap 'report_failure "$LINENO"' ERR
 write_settings() {
@@ -54,7 +54,7 @@ write_settings
 # The older release has the historical mount and no database identity file.
 export LEGACY_PGDATA=/var/lib/postgresql/data
 if [[ $mode != full ]]; then
-  # Cover the second historical layout and let plain down stop a live server.
+  # Cover the second historical layout and let the upgrade stop a live server.
   LEGACY_PGDATA+=/pgdata
   # Create disposable mounts before Docker takes ownership of the fixture.
   mkdir -p certs/probe-{state,target,empty}
@@ -129,7 +129,7 @@ fi
 # Compose. Use the actual packaged images and keep the test network private.
 prepare_deployment() {
 cp "$root/docker-compose.yml" base.yml
-docker compose -f base.yml config --format json > deployment.json
+docker compose --profile migration -f base.yml config --format json > deployment.json
 python3 - "$mode" <<'PY'
 import json, os, sys
 from pathlib import Path
@@ -152,7 +152,35 @@ if sys.argv[1] == 'full':
 Path('docker-compose.yml').write_text(json.dumps(config))
 PY
 }
+# Compose run --rm removes workers, so inspect daemon start events as well
+# as the normal project graph. Each fixture has a unique project label.
+worker_since=$(date +%s)
+check_worker_starts() {
+  local expected=$1 events service count
+  sleep 1
+  local until_time=$(date +%s)
+  events=$(docker events --since "$worker_since" --until "$until_time" --filter type=container --filter event=start \
+    --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+    --format '{{index .Actor.Attributes "com.docker.compose.service"}}')
+  grep -qx postgres <<<"$events" || { echo 'Missing Docker event history' >&2; return 1; }
+  for service in postgres-export postgres-restore; do
+    count=$(grep -cx "$service" <<<"$events" || true)
+    [[ $count == "$expected" ]] || { echo "$service started $count times, expected $expected" >&2; return 1; }
+  done
+  worker_since=$until_time
+  echo "Confirmed $expected start(s) per migration worker."
+}
+check_normal_graph() {
+  local services images
+  services=$(docker compose config --services)
+  images=$(docker compose config --images)
+  if grep -Eq '^postgres-(export|restore)$' <<<"$services" || grep -Eq '^postgres:16([.@]|$)' <<<"$images"; then
+    echo 'Default Compose would start a migration worker or pull the old image' >&2
+    exit 1
+  fi
+}
 prepare_deployment
+check_normal_graph
 if [[ $mode == --crash ]]; then
   # Missing WAL must fail before recording a binding or staging a restore.
   # Build a broken fixture in an anonymous volume without touching our source.
@@ -171,11 +199,12 @@ if [[ $mode == --crash ]]; then
       test -z "$(ls -A /upgrade)"
       test -z "$(ls -A /var/lib/inboxbridge-state)"'
   # Plain Compose lacks host-side evidence of an offline volume.
-  if docker compose up -d > plain.log 2>&1; then
+  if docker compose up -d --wait --wait-timeout 20 postgres > plain.log 2>&1; then
     echo 'Accepted an interrupted source without checking its mounts' >&2
     exit 1
   fi
-  docker compose logs postgres-export | grep 'cleanly stopped primary'
+  docker compose logs postgres | grep 'bash scripts/upgrade.sh'
+  check_worker_starts 0
   # Even a read-only mount in an unrelated container must block recovery.
   for volume in "${project}_postgres_data" "${project}_postgres18_data"; do
     holder=$(docker run --rm -d --network none \
@@ -192,14 +221,19 @@ if [[ $mode == --crash ]]; then
   bash "$root/scripts/upgrade.sh" 2>&1 | tee recovery.log
   grep 'recovered and stopped cleanly on a private copy' recovery.log
 else
-  docker compose down && docker compose up -d
+  bash "$root/scripts/upgrade.sh" --no-build
 fi
+check_worker_starts 1
 if [[ $mode != full ]]; then
   for attempt in {1..60}; do
     if [[ $(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q postgres)") == healthy ]]; then break; fi
     sleep 2
   done
   check_transport
+  if docker compose exec -T -u postgres postgres test -x /root/inboxbridge-pg16; then
+    echo 'PostgreSQL server can traverse the retained source' >&2
+    exit 1
+  fi
   test "$(sql -c 'SELECT username FROM app_user')" = fixture
   test "$(sql -c 'SELECT count(*) FROM imported_message')" = 1
   test "$(sql -c "SELECT encode(payload,'hex') FROM transition_probe")" = 000102ff
@@ -223,10 +257,14 @@ if [[ $mode != full ]]; then
     [[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') == "$new_id" ]]
     [[ $(sql -c "SELECT string_agg(encode(payload,'hex'), ',' ORDER BY id) FROM transition_probe") == 000102ff,abcd ]]
     [[ $(source_digest) == "$before" ]]
+    check_worker_starts 0
     echo 'Crash recovery retained committed data, later writes and the unchanged original.'
     exit 0
   fi
-  echo 'Plain down stopped the running nested cluster. The original identity and test records survived.'
+  docker compose down
+  docker compose up -d --wait postgres
+  check_worker_starts 0
+  echo 'Nested cluster migrated once and restarted without either worker.'
 
   # Repeat only the offline workers with disposable mounts. Never start the
   # runtime or its healthcheck, and present an empty volume after restore.
@@ -247,9 +285,9 @@ for name in ('postgres-export', 'postgres-restore'):
             mount.update(type='bind', target=target, source=str(Path.cwd() / 'certs/probe-target'))
 Path('probe.json').write_text(json.dumps(config))
 PY
-  docker compose -f probe.json run --rm --no-deps postgres-export
-  docker compose -f probe.json run --rm --no-deps postgres-restore
-  if docker compose -f probe.json run --rm --no-deps -v "$PWD/certs/probe-empty:/upgrade" \
+  docker compose --profile migration -f probe.json run --rm --no-deps postgres-export
+  docker compose --profile migration -f probe.json run --rm --no-deps postgres-restore
+  if docker compose --profile migration -f probe.json run --rm --no-deps -v "$PWD/certs/probe-empty:/upgrade" \
       postgres-export > probe.log 2>&1; then
     echo 'Replayed the source after losing the target before its first healthcheck' >&2
     exit 1
@@ -289,6 +327,7 @@ new_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
 [[ $(sql -c "INSERT INTO transition_probe(payload) VALUES (decode('abcd','hex')) RETURNING id") == 2 ]] || exit 1
 docker compose down && docker compose up -d
 verify 000102ff,abcd
+check_worker_starts 0
 [[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') == "$new_id" ]] || exit 1
 docker compose down
 
@@ -301,15 +340,16 @@ config = json.loads(Path('docker-compose.yml').read_text())
 config['volumes']['postgres18_data']['name'] += '_missing'
 Path('missing.json').write_text(json.dumps(config))
 PY
-if docker compose -f missing.json up -d; then
+if docker compose -f missing.json up -d --wait --wait-timeout 20 postgres; then
   echo 'Missing 18 target was silently replaced' >&2
   exit 1
 fi
-docker compose -f missing.json logs postgres-export | grep -q 'missing target'
+docker compose -f missing.json logs postgres | grep 'missing target'
+check_worker_starts 0
 docker compose -f missing.json down
 docker volume rm "${project}_postgres18_data_missing" >/dev/null
 [[ $(source_digest) == "$before" ]] || exit 1
-echo 'PostgreSQL 16 to 18 plain Compose upgrade, JDBC hybrid TLS, restart, original volume and missing target checks passed.'
+echo 'PostgreSQL 16 to 18 automatic upgrade, JDBC hybrid TLS, restart, original volume and missing target checks passed.'
 
 # Exercise initialization separately. Reuse the same images, never the source
 # project, keys, certificates, volumes or database identity.
@@ -322,6 +362,7 @@ echo 'PostgreSQL 16 to 18 plain Compose upgrade, JDBC hybrid TLS, restart, origi
   write_settings
   echo 'INBOXBRIDGE_REQUIRE_EXISTING_DATABASE=auto' >> .env
   prepare_deployment
+  check_normal_graph
   # Recreate the database before the backend ever gets to run Flyway.
   docker compose up -d --wait postgres
   fresh_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
@@ -342,5 +383,10 @@ echo 'PostgreSQL 16 to 18 plain Compose upgrade, JDBC hybrid TLS, restart, origi
   docker compose down && docker compose up -d
   check_transport
   [[ $(sql -c "SELECT user_handle FROM app_user WHERE username='admin'") == "$initial" ]] || exit 1
-  echo 'Fresh 18 installation and restart retained the original account.'
+  check_worker_starts 0
+  bash "$root/scripts/upgrade.sh" --no-build
+  docker compose up -d --wait postgres
+  [[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') == "$fresh_id" ]]
+  check_worker_starts 0
+  echo 'Fresh 18 installation and restarts retained the original account without migration workers.'
 )

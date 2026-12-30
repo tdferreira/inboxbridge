@@ -109,13 +109,14 @@ See [upgrade criteria](../docs/DEPENDENCIES.md#postgresql-19-decision).
 Run `./scripts/dev test-postgres18-compose` with Docker available. It builds
 the application images and uses two disposable Compose projects for a direct
 upgrade from a populated V45 database and a fresh 18 installation. CI uses
-the packaged release images. The test runs plain `docker compose down &&
-docker compose up -d`, verifies the original volume contents, checks the
+the packaged release images. The test runs the automatic upgrade command,
+checks Docker events for exactly one start per worker during migration
+and none on normal starts, verifies the original volume contents, checks the
 selected JDBC key exchange and confirms new writes survive another restart.
 It also simulates a missing 18 volume. The test uses synthetic credentials
 and temporarily enables Java TLS diagnostics. Never enable those diagnostics
 on a real deployment to run this check.
 
-The quick CI storage check also runs plain down/up against a running 16
+The quick CI storage check also upgrades a running 16
 cluster with nested PGDATA. The full check hashes the stopped source before
 and after migration. Both exercise the standard deployment file.

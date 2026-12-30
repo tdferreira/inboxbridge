@@ -32,6 +32,7 @@ services:
       PUBLIC_PORT: ${DEV_PORT:-3000}
     command: [sh, /opt/inboxbridge/docker/cert-init.sh]
   postgres-export:
+    profiles: [migration]
     image: postgres:16.16
     network_mode: none
     depends_on:
@@ -62,6 +63,7 @@ services:
     entrypoint: [bash, /opt/bridge/postgres-upgrade.sh, prepare]
 
   postgres-restore:
+    profiles: [migration]
     image: postgres:18.7
     network_mode: none
     depends_on:
@@ -88,6 +90,14 @@ services:
       POSTGRES_USER: inboxbridge
       POSTGRES_PASSWORD: local-development-only
     volumes:
+      # Only the root entrypoint can traverse this path. Never expose
+      # the retained source in PGDATA or to the server user.
+      - type: volume
+        source: database
+        target: /root/inboxbridge-pg16
+        read_only: true
+        volume:
+          nocopy: true
       - type: volume
         source: database18
         target: /var/lib/postgresql
@@ -104,8 +114,6 @@ services:
     entrypoint: [bash, /opt/inboxbridge/docker/postgres-entrypoint.sh]
     depends_on:
       cert-init:
-        condition: service_completed_successfully
-      postgres-restore:
         condition: service_completed_successfully
     healthcheck:
       test: [CMD, bash, /opt/inboxbridge/docker/postgres-healthcheck.sh]

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -243,14 +244,43 @@ esac
             (target / '.inboxbridge-control').write_text(control)
             self.check('transition_action', *args)
             (target / '.inboxbridge-verified').write_text('789')
-            self.assertEqual(self.check('transition_action', *args, ok=True), 'reuse')
+            self.check('transition_action', *args)
             (state / '18').write_text('789')
+            self.assertEqual(self.check('transition_action', *args, ok=True), 'reuse')
             empty = Path(directory) / 'missing'
             empty.mkdir()
             for mode in ('auto', '1', '0'):
                 self.check('transition_action', empty, state, state, mode)
             (self.volume / 'global/pg_control').write_text('source-was-restarted')
             self.check('transition_action', *args)
+
+    def test_direct_start_checks_original_without_postgres16_tools(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            target = state / 'target'
+            target.mkdir()
+            check = 'PG_MAJOR=18; pg_controldata() { exit 1; }; check_runtime_transition'
+            args = (target, state, state, 'auto')
+            self.check(check, *args, ok=True)
+            self.cluster(self.volume / 'pgdata')
+            control = self.volume / 'pgdata/global/pg_control'
+            raw = (12345678901234567890).to_bytes(8, sys.byteorder) + b'control'
+            control.write_bytes(raw)
+            self.check(check, *args)
+            self.assertEqual(list(target.iterdir()), [])
+            self.cluster(target / '18/docker', 18)
+            (state / '16').write_text('12345678901234567890')
+            (state / '18').write_text('789')
+            (target / '.inboxbridge-source').write_text('12345678901234567890')
+            (target / '.inboxbridge-verified').write_text('789')
+            (target / '.inboxbridge-control').write_text(hashlib.sha256(raw).hexdigest() + '  -')
+            self.check(check, *args, ok=True)
+            control.write_bytes(raw + b'changed')
+            self.check(check, *args)
+            control.write_bytes(raw)
+            (state / '16').write_text('456')
+            (target / '.inboxbridge-source').write_text('456')
+            self.check(check, *args)
 
     def test_automatic_fresh_install_requires_opt_in_and_matching_identity_on_restart(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -371,23 +401,28 @@ case "$*" in *pg_control_system*) echo "$IDENTITY" ;; *) echo "$READY" ;; esac''
         services = base['services']
         self.assertEqual(services['postgres']['environment']['INBOXBRIDGE_POSTGRES18_AUTOMATIC'], '1')
         self.assertEqual(services['postgres']['environment']['INBOXBRIDGE_REQUIRE_EXISTING_DATABASE'], '1')
-        for name, dependency in [('postgres-export','cert-init'), ('postgres-restore','postgres-export'),
-                                 ('postgres','postgres-restore')]:
-            self.assertEqual(services[name]['depends_on'][dependency]['condition'], 'service_completed_successfully')
+        self.assertEqual(set(services), {'cert-init', 'inboxbridge', 'inboxbridge-admin', 'postgres'})
+        self.assertEqual(set(services['postgres']['depends_on']), {'cert-init'})
+        self.assertEqual(services['postgres']['image'], 'postgres:18.7')
+        self.assertEqual(services['postgres']['depends_on']['cert-init']['condition'], 'service_completed_successfully')
+        active = json.loads(subprocess.check_output(compose + ['--profile', 'migration'] + render, env=env))['services']
+        self.assertEqual(set(active) - set(services), {'postgres-export', 'postgres-restore'})
         for worker in ('postgres-export', 'postgres-restore'):
-            self.assertEqual(services[worker]['network_mode'], 'none')
+            self.assertEqual(active[worker]['profiles'], ['migration'])
+            self.assertEqual(active[worker]['network_mode'], 'none')
             self.assertTrue(any(v['target'] == '/var/lib/inboxbridge-state' and
                                 v['source'].endswith('/certs/database-state') and not v.get('read_only')
-                                for v in services[worker]['volumes']))
-        legacy = [(name, mount) for name, service in services.items() for mount in service.get('volumes', [])
-                  if mount.get('source') == 'postgres_data']
-        self.assertEqual(len(legacy), 1)
-        self.assertEqual(legacy[0][0], 'postgres-export')
-        self.assertTrue(legacy[0][1]['read_only'])
-        self.assertTrue(legacy[0][1]['volume']['nocopy'])
-        self.assertEqual(services['postgres']['image'], 'postgres:18.7')
+                                for v in active[worker]['volumes']))
+        legacy = {name: v for name, svc in active.items() for v in svc.get('volumes', [])
+                  if v.get('source') == 'postgres_data'}
+        self.assertEqual(set(legacy), {'postgres-export', 'postgres'})
+        self.assertEqual(legacy['postgres']['target'], '/root/inboxbridge-pg16')
+        self.assertEqual(legacy['postgres-export']['target'], '/original')
+        for mount in legacy.values():
+            self.assertTrue(mount['read_only'])
+            self.assertTrue(mount['volume']['nocopy'])
         for name in ('postgres', 'postgres-restore'):
-            self.assertEqual([v['source'] for v in services[name]['volumes'] if v['type'] == 'volume'],
+            self.assertEqual([v['source'] for v in active[name]['volumes'] if v['target'] == '/var/lib/postgresql'],
                              ['postgres18_data'])
         self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
         env['INBOXBRIDGE_POSTGRES18_VOLUME'] = 'synthetic-verified-volume'

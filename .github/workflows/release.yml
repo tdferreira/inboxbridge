@@ -149,6 +149,7 @@ jobs:
           sh scripts/release/build-images.sh "$RUNNER_TEMP/inboxbridge-runtime"
           LEGACY_DUMP="$RUNNER_TEMP/released.dump" sh scripts/release/smoke-images.sh
           LEGACY_DUMP="$RUNNER_TEMP/released.dump" bash scripts/validation/test-postgres18-compose.sh
+          bash scripts/validation/test-postgres18-compose.sh --database-only
           bash scripts/validation/test-postgres18-compose.sh --crash
           sh scripts/release/smoke-proxy-images.sh
 

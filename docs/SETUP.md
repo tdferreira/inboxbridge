@@ -281,8 +281,13 @@ upgrading and retain the original installation until you verify the result.
 See [why PostgreSQL 18](UPGRADE.md#why-postgresql-18) for the support dates
 and how hybrid TLS applies to the database connection.
 
-Standard Compose migrates a stopped stock 16 cluster from `postgres_data`
-(read-only, root or nested `pgdata`) to `postgres18_data` on first startup.
+Run `bash scripts/upgrade.sh` in the existing deployment directory. It
+automatically detects a stock PostgreSQL 16 cluster in `postgres_data`
+(read-only, root or nested `pgdata`) and migrates it to `postgres18_data`.
+New installations and routine restarts use `docker compose up -d`.
+They do not start migration workers or require the PostgreSQL 16 image.
+Direct startup refuses a pending transfer, even after a clean shutdown.
+Do not enable the internal `migration` profile yourself.
 A network-isolated worker exports a private copy. The restore runs as a
 single transaction. The target must match every public table's row count
 and row digests, sequence state and role password verifier. The application
@@ -302,14 +307,14 @@ The worker compares the files including WAL, removes the stale PID file
 only on the disposable copy, lets PostgreSQL 16 recover and stops it cleanly.
 If recovery fails, preserve the original and consult the logs. Never remove
 the original PID file, use pg_resetwal or delete an incomplete target.
-Plain Compose keeps its clean-shutdown requirement for the initial transfer.
+The upgrade command streams worker logs and removes the temporary containers.
 
 After the upgrade, inspect the result
 before resuming polling or accepting writes.
 
 ```bash
 docker compose ps -a
-docker compose logs postgres-export postgres-restore
+docker compose logs postgres
 docker compose exec -T postgres psql -U inboxbridge -d inboxbridge -c \
   'SELECT version(), (SELECT count(*) FROM app_user), (SELECT count(*) FROM imported_message)'
 ```

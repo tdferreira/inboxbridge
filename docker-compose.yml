@@ -58,6 +58,7 @@ services:
     restart: unless-stopped
 
   postgres-export:
+    profiles: [migration]
     image: postgres:16.16
     network_mode: none
     depends_on:
@@ -83,6 +84,7 @@ services:
     entrypoint: [bash, /opt/bridge/postgres-upgrade.sh, prepare]
 
   postgres-restore:
+    profiles: [migration]
     image: postgres:18.7
     network_mode: none
     depends_on:
@@ -105,8 +107,6 @@ services:
     depends_on:
       cert-init:
         condition: service_completed_successfully
-      postgres-restore:
-        condition: service_completed_successfully
     environment:
       PGDATA: /var/lib/postgresql/18/docker
       INBOXBRIDGE_POSTGRES18_AUTOMATIC: "1"
@@ -117,6 +117,14 @@ services:
       POSTGRES_USER: inboxbridge
       POSTGRES_PASSWORD: inboxbridge
     volumes:
+      # Only the root entrypoint can traverse this path. Never expose
+      # the retained source in PGDATA or to the server user.
+      - type: volume
+        source: postgres_data
+        target: /root/inboxbridge-pg16
+        read_only: true
+        volume:
+          nocopy: true
       - type: volume
         source: postgres18_data
         target: /var/lib/postgresql

@@ -304,13 +304,20 @@ The remote page is also the only installable PWA surface in InboxBridge. The mai
 
 The standard [PostgreSQL 18 deployment](SETUP.md#postgresql-16-to-18)
 uses `postgres18_data` at `/var/lib/postgresql` and keeps the historical
-`postgres_data` volume read-only. Two offline services run before the server.
+`postgres_data` volume read-only. The host command `bash scripts/upgrade.sh`
+starts the two network-isolated services as disposable jobs under the
+`migration` profile only for a pending transfer. A read-only probe uses the
+PostgreSQL 18 image. Ordinary starts need neither worker nor the 16 image.
+The root entrypoint checks the original mount outside PGDATA under `/root`
+before dropping privileges. The server user cannot traverse that directory.
+It compares the retained system identifier and control digest with the
+migration records without running 18 tools against a 16 cluster.
 The 16 worker detects root and nested layouts and exports a private copy
 of a cleanly stopped source. For interrupted primaries the host upgrade
 command checks local volume users before each worker and before activation.
 The isolated 16 worker compares file digests, recovers only its anonymous
 copy and verifies a clean stop and matching identity before export.
-Plain Compose has no Docker socket and refuses an ambiguous live PID.
+Direct startup refuses a pending transfer. No worker has Docker socket access.
 The 18 worker restores and checks a canonical
 data manifest. It records the target identifier after a clean shutdown.
 Later starts check the source control file, both system identifiers and

@@ -134,8 +134,18 @@ bind_restored_pg18() {
   check_identity "$state/18" "$id"
 }
 
-# The 16 worker only inspects the old control file. Never run 16 tools against
-# the 18 cluster. The 18 entrypoint independently verifies the destination.
+# The 16 worker uses native 16 tools. The 18 entrypoint never runs
+# pg_controldata on a different major. PostgreSQL 16 ControlFileData starts
+# with the native uint64 system_identifier (src/include/catalog/pg_control.h).
+# On reuse, the complete control file must also match its export digest.
+pg16_source_id() {
+  if [[ ${PG_MAJOR:-16} == 16 ]]; then
+    cluster_id "$1"
+  else
+    LC_ALL=C od -An -N8 -tu8 "$1/global/pg_control" | tr -d '[:space:]'
+  fi
+}
+
 transition_action() {
   local original=$1 target=$2 state=$3 certs=$4 mode=$5 old source_id control
   local original_files target_files
@@ -155,7 +165,7 @@ transition_action() {
     return 1
   fi
   old=$(resolve_pg16 "$original" "$original" 1) || return 1
-  source_id=$(cluster_id "$old") || return 1
+  source_id=$(pg16_source_id "$old") || return 1
   [[ $source_id =~ ^[0-9]+$ ]] || return 1
   if [[ -e $state/16 || -L $state/16 ]]; then
     check_identity "$state/16" "$source_id" || return 1
@@ -167,7 +177,7 @@ transition_action() {
   # Losing an active target must never cause a replay of an old backup.
   # Also reject a source that was started again after the original copy.
   control=$(sha256sum < "$old/global/pg_control") || return 1
-  if [[ ! -f $state/16 || ! -f $target/.inboxbridge-verified ||
+  if [[ ! -f $state/16 || ! -f $state/18 || ! -f $target/.inboxbridge-verified ||
         ! -f $target/.inboxbridge-control || -e $target/.bridge-migration ||
         $(cat "$target/.inboxbridge-control") != "$control" ]]; then
     storage_error 'Partial transfer, missing target or changed PostgreSQL 16 source'
@@ -175,6 +185,18 @@ transition_action() {
   fi
   check_identity "$target/.inboxbridge-source" "$source_id" || return 1
   echo reuse
+}
+
+# Check lineage even on direct Compose starts. A pending transfer must
+# never be treated as permission to initialize a new empty database.
+check_runtime_transition() {
+  local action
+  action=$(transition_action "$@") || return 1
+  case "$action" in
+    fresh|reuse) ;;
+    migrate) storage_error 'PostgreSQL 16 needs migration. Run bash scripts/upgrade.sh from the existing deployment directory'; return 1 ;;
+    *) storage_error 'Unexpected database transition'; return 1 ;;
+  esac
 }
 
 check_automatic_pg18() {

@@ -1677,7 +1677,14 @@ successful validation predates this warning and restore test.
 Use `bash scripts/upgrade.sh` from the deployment directory for standard
 upgrades. Keep custom Compose settings and freeze writers throughout.
 Only the host can inspect Docker volume users. Never grant the migration
-workers Docker access. Plain Compose retains the offline clean-stop guard.
+workers Docker access. Direct Compose refuses pending 16 transfers.
+Keep both workers in the internal `migration` profile. The host checks
+the actual volumes and runs them as disposable jobs only for initial
+migration. The 18 entrypoint must validate source identity and control
+digest through a read-only mount under /root, inaccessible to the server
+user. Never expose a Docker socket or mount the old database in PGDATA.
+CI and release must count Docker worker starts for new, migrated and
+restarted projects and preserve the original during failure tests.
 The host command checks both volumes for other mounts and authorizes private-copy WAL
 recovery only for the initial transfer of a stock local primary. Keep all
 identity, manifest and cutover checks. Run the synthetic `--crash` Compose

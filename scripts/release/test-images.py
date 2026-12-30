@@ -193,10 +193,12 @@ class ContainerReleaseTests(unittest.TestCase):
             self.assertLess(prepare,exercise)
             candidate=workflow.index('LEGACY_DUMP="$RUNNER_TEMP/released.dump" bash scripts/validation/test-postgres18-compose.sh')
             self.assertLess(prepare,candidate)
+            on_demand=workflow.index('bash scripts/validation/test-postgres18-compose.sh --database-only')
             crash=workflow.index('bash scripts/validation/test-postgres18-compose.sh --crash')
             if name == 'release':
                 publish=workflow.index('- name: Publish versioned multiarchitecture images')
                 self.assertLess(candidate,publish)
+                self.assertLess(on_demand,publish)
                 self.assertLess(crash,publish)
 
 

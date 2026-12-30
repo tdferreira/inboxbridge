@@ -1,7 +1,7 @@
 # Upgrading InboxBridge
 
-**PostgreSQL 18 is now the default.** Standard Compose installations migrate
-the bundled PostgreSQL 16 database automatically during startup. Schedule
+**PostgreSQL 18 is now the default.** The upgrade command detects and
+automatically migrates the bundled PostgreSQL 16 database when needed. Schedule
 downtime. Keep enough free space for a physical copy, dump, new database
 and working files in addition to the original and a tested backup. The
 first startup can take much longer than a restart.
@@ -46,11 +46,13 @@ an explicit PostgreSQL 18 volume, keep its override and volume selection.
    on a private copy and checks the result before migration. Disable automated
    restarts and keep all other writers stopped until acceptance. Do not start
    another upgrade in parallel. Plain `docker compose down && docker compose up -d`
-   still handles a clean shutdown. It cannot verify an interrupted volume
-   across containers and will direct you to the script.
+   restarts an existing 18 installation without either worker. If a transfer
+   from 16 is pending, direct startup stops and points to the upgrade command.
+   Do not enable the migration profile manually.
 
-4. Check `docker compose ps -a`. Both `postgres-export` and `postgres-restore`
-   should exit with code 0 and PostgreSQL should be healthy. Sign in with
+4. Check `docker compose ps -a`. PostgreSQL should be healthy. The two
+   one-off workers appear only in the upgrade command output during a
+   transfer and are removed after they exit. Sign in with
    an existing account and confirm the application version, mailboxes
    and recent imports. If the database
    check fails or the installation looks empty, **stop the stack** and

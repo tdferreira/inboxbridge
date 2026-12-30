@@ -23,6 +23,14 @@ case "$PG_MAJOR" in
     fi
     if [[ ${INBOXBRIDGE_POSTGRES18_AUTOMATIC:-} == 1 ]]; then
       [[ -z ${INBOXBRIDGE_POSTGRES18_VOLUME:-} ]] || storage_error 'Conflicting PostgreSQL 18 selections'
+      # Fail closed if an override drops the legacy mount or makes it writable.
+      # The postgres server runs without root privileges after this preflight.
+      legacy=/root/inboxbridge-pg16
+      awk '$5 == "/root/inboxbridge-pg16" && $6 ~ /^ro(,|$)/ {found=1} END {exit !found}' /proc/self/mountinfo ||
+        storage_error 'Missing read-only PostgreSQL 16 source mount'
+      chmod 700 /root
+      if gosu postgres test -x /root; then storage_error 'Unsafe legacy volume access'; fi
+      check_runtime_transition "$legacy" "$root" "$state" /etc/inboxbridge/certs "${INBOXBRIDGE_REQUIRE_EXISTING_DATABASE:-1}"
       check_automatic_pg18 "$root" "$state" /etc/inboxbridge/certs "${INBOXBRIDGE_REQUIRE_EXISTING_DATABASE:-1}"
       if [[ ! -e $PGDATA/PG_VERSION ]]; then touch /run/inboxbridge-new-install; fi
     else
