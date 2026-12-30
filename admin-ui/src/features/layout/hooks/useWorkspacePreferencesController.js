@@ -368,6 +368,7 @@ export function useWorkspacePreferencesController({ language, pushNotification, 
   }
 
   useEffect(() => {
+    document.documentElement.lang = language
     window.localStorage.setItem('inboxbridge.language', language)
   }, [language])
 

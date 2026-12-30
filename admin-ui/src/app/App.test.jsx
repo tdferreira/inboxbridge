@@ -2609,6 +2609,8 @@ describe('App', () => {
     await screen.findByText(/signed in as/i)
     fireEvent.click(screen.getByRole('button', { name: 'Preferences' }))
     fireEvent.click(screen.getByRole('button', { name: 'Language' }))
+    expect(screen.getByRole('menuitemradio', { name: '日本語' })).toHaveTextContent('🇯🇵')
+    expect(screen.getByRole('menuitemradio', { name: '中文' })).toHaveTextContent('🇨🇳')
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Português (Portugal)' }))
 
     await waitFor(() => {

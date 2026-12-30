@@ -9,11 +9,25 @@ import java.time.Instant;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvFileSource;
 
 import dev.inboxbridge.dto.GoogleTokenExchangeResponse;
 import dev.inboxbridge.dto.GoogleTokenResponse;
 
 class GoogleOAuthServiceTest {
+
+    @ParameterizedTest
+    @CsvFileSource(resources = "/oauth-languages.csv")
+    void callbackPreservesNormalizedLanguage(String input, String expected) {
+        var service = new GoogleOAuthService();
+        var profile = new GoogleOAuthService.GoogleOAuthProfile(
+                "gmail-destination", "client-id", "client-secret", null,
+                "https://localhost:3000/api/google-oauth/callback", GoogleOAuthService.GMAIL_TARGET_SCOPE);
+        String url = service.buildAuthorizationUrlWithState(profile, "Gmail", input);
+        String state = url.split("&state=", 2)[1];
+        assertEquals(expected, service.validateCallback(state).language());
+    }
 
     @Test
     void sameGmailAccountReauthorizationDoesNotRevokePreviousGrant() {

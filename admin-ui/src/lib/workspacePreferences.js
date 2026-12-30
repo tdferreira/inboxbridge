@@ -1,3 +1,4 @@
+import { normalizeLocale } from '@/lib/i18n'
 import { normalizeDateFormatPreference } from '@/lib/formatters'
 import { normalizeThemeMode } from '@/lib/themePreferences'
 
@@ -65,6 +66,7 @@ export function normalizeUiPreferences(payload) {
     adminQuickSetupDismissed: payload?.adminQuickSetupDismissed ?? false,
     adminQuickSetupPinnedVisible: payload?.adminQuickSetupPinnedVisible ?? false,
     userSectionOrder: normalizedUserSectionOrder,
+    language: normalizeLocale(payload?.language),
     themeMode: normalizeThemeMode(payload?.themeMode),
     dateFormat: normalizeDateFormatPreference(payload?.dateFormat),
     timezoneMode: payload?.timezoneMode === 'MANUAL' ? 'MANUAL' : 'AUTO',

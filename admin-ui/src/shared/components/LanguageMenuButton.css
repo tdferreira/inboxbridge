@@ -44,6 +44,9 @@
 }
 
 .language-menu-panel {
+  max-height: min(60vh, 30rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   min-width: min(280px, calc(100vw - 24px));
 }
 

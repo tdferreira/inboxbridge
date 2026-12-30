@@ -1,6 +1,38 @@
-import { languageOptions, translationCatalog } from '@/lib/i18n'
+import { languageOptions, normalizeLocale, translate, translationCatalog } from '@/lib/i18n'
 
 describe('i18n catalog', () => {
+  const locales = 'fr de es pt-PT pt-BR ja zh pl uk fi sv it el nl bg hr cs da et hu ga lv lt mt ro sk sl'.split(' ')
+
+  it.each([
+    ['ja-JP', 'ja'], ['JA_jp', 'ja'], ['zh-CN', 'zh'], ['zh-SG', 'zh'], ['zh-MO', 'zh'],
+    ['zh-Hans', 'zh'], ['zh-TW', 'zh'], ['zh-Hant-HK', 'zh'], ['yue', 'zh'], ['YUE_HK', 'zh'],
+    ['pt-BR', 'pt-BR'], ['pt', 'pt-PT'], ['jargon', 'en'], ['zhx', 'en'], ['unknown', 'en']
+  ])('normalizes %s to %s', (input, expected) => {
+    expect(normalizeLocale(input)).toBe(expected)
+  })
+
+  it('keeps the language menu and available catalogs in sync', () => {
+    expect([...languageOptions].sort()).toEqual(Object.keys(translationCatalog).sort())
+    expect([...languageOptions].sort()).toEqual(['en', ...locales].sort())
+  })
+
+  it.each(locales)('ships a complete %s catalog with matching interpolation tokens', (locale) => {
+    expect(languageOptions).toContain(locale)
+    expect(normalizeLocale(locale)).toBe(locale)
+    expect(normalizeLocale(`${locale}-XX`)).toBe(locale)
+    const catalog = translationCatalog[locale]
+    const english = translationCatalog.en
+    expect(Object.keys(catalog)).toEqual(Object.keys(english))
+    const tokens = (text) => (text.match(/\{\w+\}/g) || []).sort()
+    const invalid = Object.entries(english).filter(([key, text]) => {
+      const value = catalog[key]
+      return !value?.trim() || tokens(value).join() !== tokens(text).join()
+    })
+    expect(invalid).toEqual([])
+    expect(catalog['auth.signIn']).not.toBe(english['auth.signIn'])
+    expect(translate(locale, 'app.version', { version: '1.2.3' })).toContain('1.2.3')
+  })
+
   it('defines the critical UI labels for every supported locale', () => {
     const criticalKeys = [
       'security.classicalTls',

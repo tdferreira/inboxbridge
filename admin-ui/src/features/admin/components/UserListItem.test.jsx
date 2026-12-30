@@ -112,7 +112,7 @@ describe('UserListItem', () => {
     expect(screen.getByText('Definições de verificação')).toBeInTheDocument()
     expect(screen.getByText('Passkeys')).toBeInTheDocument()
     const mailFetchersSectionTitle = screen.getByText('Contas de email de origem')
-    expect(screen.getByText(/Provider: OUTLOOK_IMAP/i)).toBeInTheDocument()
+    expect(screen.getByText(/Fornecedor: OUTLOOK_IMAP/i)).toBeInTheDocument()
     expect(screen.getByText(/armazenamento do token:/i)).toBeInTheDocument()
     expect(mailFetchersSectionTitle.closest('section')).toHaveTextContent('Armazenamento encriptado')
     expect(screen.getAllByText('Admin · aprovado · ativo')).toHaveLength(2)

@@ -134,6 +134,7 @@ jobs:
         run: |
           python3 scripts/validation/test-postgres-storage.py
           python3 scripts/release/test-images.py
+          python3 scripts/ja-patch/test_ja_patch.py
           python3 scripts/release/prepare-images.py "$RUNNER_TEMP/inboxbridge-runtime"
           sh scripts/release/build-images.sh "$RUNNER_TEMP/inboxbridge-runtime"
           LEGACY_DUMP="$RUNNER_TEMP/released.dump" sh scripts/release/smoke-images.sh

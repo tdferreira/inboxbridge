@@ -446,7 +446,20 @@ When that admin-only form is shown, it explains that `Gmail API User` is the Gma
 Passkeys use the browser WebAuthn APIs from the React app while the backend owns ceremony generation, verification, and persistence.
 The helper layer normalizes the backend's wrapped WebAuthn response shape of `{"publicKey": {...}}` before calling `navigator.credentials.create()` or `navigator.credentials.get()`.
 
-The admin UI translations are implemented as a lightweight in-repo dictionary under `src/lib/i18n.js` so new locales can be added without introducing another frontend dependency.
+The admin UI and InboxBridge Go support the 24 official EU languages, Ukrainian,
+Japanese and Simplified Chinese. Portuguese has separate Portugal and Brazil
+catalogs. The language menu uses each language’s own name. Chinese tags,
+including `zh-Hant`, `zh-TW` and `yue`, all use `zh`. Japanese and the other
+new languages retain `/` and `/admin`. The public site and extensions have
+independent translation catalogs.
+
+When changing `src/lib/i18n/locales/en.js`, update every translation in the
+same key order, retaining every placeholder including repetitions. From
+the repository root, run `python3 scripts/ja-patch/ja_catalog.py --locale zh missing`
+to export missing keys and `python3 scripts/ja-patch/test_ja_patch.py` to
+check all catalogs. See the [Japanese](../docs/JA_PATCH.md) and
+[Chinese](../docs/ZH_PATCH.md) fork guides for the frontend-only image workflow.
+
 The security panel now requires the current password before `Remove Password` becomes available, and the Quick Setup Guide auto-collapses once all tracked setup steps are complete.
 All modal dialogs now support `Escape` to close; form dialogs confirm before closing if the user has already typed changes. The admin user detail view now shows the configured Gmail API user value, which is usually `me` for Gmail API based accounts rather than the literal mailbox address.
 The password-visibility eye toggle now keeps a stable position on hover/focus instead of jumping vertically with the shared button hover animation.

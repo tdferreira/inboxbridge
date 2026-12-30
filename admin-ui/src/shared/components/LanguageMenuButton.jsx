@@ -8,7 +8,29 @@ const LANGUAGE_FLAGS = {
   de: '🇩🇪',
   'pt-PT': '🇵🇹',
   'pt-BR': '🇧🇷',
-  es: '🇪🇸'
+  es: '🇪🇸',
+  ja: '🇯🇵',
+  zh: '🇨🇳',
+  pl: '🇵🇱',
+  uk: '🇺🇦',
+  fi: '🇫🇮',
+  sv: '🇸🇪',
+  it: '🇮🇹',
+  el: '🇬🇷',
+  nl: '🇳🇱',
+  bg: '🇧🇬',
+  hr: '🇭🇷',
+  cs: '🇨🇿',
+  da: '🇩🇰',
+  et: '🇪🇪',
+  hu: '🇭🇺',
+  ga: '🇮🇪',
+  lv: '🇱🇻',
+  lt: '🇱🇹',
+  mt: '🇲🇹',
+  ro: '🇷🇴',
+  sk: '🇸🇰',
+  sl: '🇸🇮'
 }
 
 function languageFlag(locale) {
@@ -117,7 +139,7 @@ function LanguageMenuButton({
         type="button"
       >
         <span aria-hidden="true" className="language-menu-button-flag">{selectedLanguage?.flag}</span>
-        <span className="language-menu-button-text">{selectedLanguage?.label}</span>
+        <span className="language-menu-button-text" lang={selectedLanguage?.value}>{selectedLanguage?.label}</span>
         <span aria-hidden="true" className="language-menu-button-caret">▾</span>
       </button>
       {menuOpen ? (
@@ -130,7 +152,7 @@ function LanguageMenuButton({
         >
           {optionsWithFlags.map((option) => (
             <button
-              aria-pressed={option.value === currentLanguage}
+              aria-checked={option.value === currentLanguage}
               className={option.value === currentLanguage ? 'language-menu-option language-menu-option-selected' : 'language-menu-option'}
               key={option.value}
               onClick={() => {
@@ -143,7 +165,7 @@ function LanguageMenuButton({
               type="button"
             >
               <span aria-hidden="true" className="language-menu-option-flag">{option.flag}</span>
-              <span className="language-menu-option-label">{option.label}</span>
+              <span className="language-menu-option-label" lang={option.value}>{option.label}</span>
             </button>
           ))}
         </div>

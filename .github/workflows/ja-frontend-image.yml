@@ -1,0 +1,115 @@
+name: Localized fork frontend
+
+on:
+  # For manual runs select an existing patch tag as the workflow ref.
+  workflow_dispatch:
+  push:
+    tags:
+      - 'ja-v*'
+      - 'zh-v*'
+      - 'pl-v*'
+      - 'uk-v*'
+      - 'fi-v*'
+      - 'sv-v*'
+      - 'it-v*'
+      - 'el-v*'
+      - 'nl-v*'
+      - 'bg-v*'
+      - 'hr-v*'
+      - 'cs-v*'
+      - 'da-v*'
+      - 'et-v*'
+      - 'hu-v*'
+      - 'ga-v*'
+      - 'lv-v*'
+      - 'lt-v*'
+      - 'mt-v*'
+      - 'ro-v*'
+      - 'sk-v*'
+      - 'sl-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: localized-frontend-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  frontend:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Validate patch tag and matching upstream version
+        id: images
+        run: |
+          python3 scripts/ja-patch/frontend_image.py metadata --repository "$GITHUB_REPOSITORY" \
+            --tag "$GITHUB_REF_NAME" --revision "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          python3 scripts/ja-patch/test_ja_patch.py
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.15.1'
+          check-latest: true
+          cache: npm
+          cache-dependency-path: admin-ui/package-lock.json
+
+      - name: Test and build frontend
+        working-directory: admin-ui
+        run: |
+          npm install --global "$(node -p "require('./package.json').packageManager")"
+          npm ci
+          npm run test:run -- --maxWorkers=1
+          npm run build
+
+      - name: Package frontend and smoke-test with the upstream backend
+        env:
+          REVISION: ${{ steps.images.outputs.revision }}
+          BACKEND_IMAGE: ${{ steps.images.outputs.backend }}
+          FRONTEND_IMAGE: inboxbridge-frontend:patch-check
+        run: |
+          python3 scripts/ja-patch/frontend_image.py prepare "$RUNNER_TEMP/frontend"
+          docker pull "$BACKEND_IMAGE"
+          docker build --file docker/release/Dockerfile.frontend \
+            --build-arg SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --build-arg REVISION="$REVISION" --build-arg VERSION="$GITHUB_REF_NAME" \
+            --tag "$FRONTEND_IMAGE" "$RUNNER_TEMP/frontend"
+          sh scripts/release/smoke-images.sh
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish only the tagged frontend
+        env:
+          REVISION: ${{ steps.images.outputs.revision }}
+          VERSIONED_IMAGE: ${{ steps.images.outputs.versioned }}
+          COMMIT_IMAGE: ${{ steps.images.outputs.by_commit }}
+          FRONTEND_IMAGE: ${{ steps.images.outputs.frontend }}
+        run: |
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --file docker/release/Dockerfile.frontend \
+            --build-arg SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --build-arg REVISION="$REVISION" --build-arg VERSION="$GITHUB_REF_NAME" \
+            --tag "$FRONTEND_IMAGE" --tag "$VERSIONED_IMAGE" --tag "$COMMIT_IMAGE" \
+            --provenance=true --sbom=true --push "$RUNNER_TEMP/frontend"
+          printf 'Published %s, %s and %s\n' "$FRONTEND_IMAGE" "$VERSIONED_IMAGE" "$COMMIT_IMAGE" >> "$GITHUB_STEP_SUMMARY"

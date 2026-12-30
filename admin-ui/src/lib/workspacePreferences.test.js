@@ -7,6 +7,11 @@ import {
 } from './workspacePreferences'
 
 describe('workspacePreferences', () => {
+  it('maps saved language variants to the menu selection', () => {
+    expect(normalizeUiPreferences({ language: 'ja-JP' }).language).toBe('ja')
+    expect(normalizeUiPreferences({ language: 'yue-HK' }).language).toBe('zh')
+  })
+
   it('normalizes legacy section ids and collapsed flags', () => {
     const normalized = normalizeUiPreferences({
       persistLayout: true,

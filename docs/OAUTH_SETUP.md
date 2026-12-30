@@ -1,5 +1,11 @@
 # OAuth setup
 
+Google and Microsoft retain the selected admin UI language in OAuth state.
+The backend returns the normalized language to the React callback page,
+including on consent denial with valid state. A frontend-only localization
+patch paired with an older upstream backend can still receive `lang=en`.
+The provider's own error details may remain in their original language.
+
 This document covers both:
 
 - Gmail OAuth for Gmail destination accounts
