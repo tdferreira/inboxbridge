@@ -16,6 +16,44 @@ require_offline() {
     done
 }
 
+# Inspect only the storage fields. Never render service environments.
+database_volume() {
+    local id=$1 path=$2 writable=$3
+    docker inspect -f "{{range .Mounts}}{{if and (eq .Destination \"$path\") (eq .Type \"volume\") (eq .RW $writable)}}{{.Name}}{{end}}{{end}}" "$id"
+}
+
+identity_mount() {
+    docker inspect -f '{{range .Mounts}}{{if and (eq .Destination "/var/lib/inboxbridge-state") .RW}}{{if eq .Type "volume"}}{{.Name}}{{else if eq .Type "bind"}}{{.Source}}{{end}}{{end}}{{end}}' "$1"
+}
+
+verify_worker_mounts() {
+    local export_id restore_id id
+    # Overrides can change one service independently. Check the actual
+    # worker mounts before giving a one-off export permission to recover.
+    compose --profile migration create --no-build postgres-export postgres-restore
+    export_id=$(compose --profile migration ps -aq postgres-export)
+    restore_id=$(compose --profile migration ps -aq postgres-restore)
+    for id in "$export_id" "$restore_id"; do
+        [[ $id =~ ^[0-9a-f]+$ && $(docker inspect -f '{{.State.Status}}:{{.HostConfig.NetworkMode}}' "$id") == created:none ]] ||
+            { echo 'Expected an unused, network-isolated migration worker.' >&2; exit 1; }
+    done
+    local valid=false
+    if [[ $(database_volume "$export_id" /original false) == "$source_volume" &&
+          $(database_volume "$export_id" /upgrade true) == "$target_volume" &&
+          $(database_volume "$restore_id" /var/lib/postgresql true) == "$target_volume" &&
+          $(identity_mount "$export_id") == "$state_mount" &&
+          $(identity_mount "$restore_id") == "$state_mount" ]]; then
+        valid=true
+    fi
+    # Only discard these never-started containers and their anonymous
+    # scratch space. Docker keeps all named volumes and bind mounts.
+    docker rm --volumes "$export_id" "$restore_id" >/dev/null
+    if [[ $valid != true ]]; then
+        echo 'Migration worker mounts do not match the offline database volumes and identity state.' >&2
+        exit 1
+    fi
+}
+
 prepare_upgrade() {
     local id source_volume target_volume state_mount image driver action profiles
     # Rollback and external cutover overrides remove the migration profile.
@@ -26,9 +64,9 @@ prepare_upgrade() {
     compose create --no-build postgres
     id=$(compose ps -aq postgres)
     [[ $id =~ ^[0-9a-f]+$ ]] || exit 1
-    source_volume=$(docker inspect -f '{{range .Mounts}}{{if and (eq .Destination "/root/inboxbridge-pg16") (eq .Type "volume") (not .RW)}}{{.Name}}{{end}}{{end}}' "$id")
-    target_volume=$(docker inspect -f '{{range .Mounts}}{{if and (eq .Destination "/var/lib/postgresql") (eq .Type "volume") .RW}}{{.Name}}{{end}}{{end}}' "$id")
-    state_mount=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/inboxbridge-state"}}{{if eq .Type "volume"}}{{.Name}}{{else if eq .Type "bind"}}{{.Source}}{{end}}{{end}}{{end}}' "$id")
+    source_volume=$(database_volume "$id" /root/inboxbridge-pg16 false)
+    target_volume=$(database_volume "$id" /var/lib/postgresql true)
+    state_mount=$(identity_mount "$id")
     [[ -n $source_volume && -n $target_volume && -n $state_mount && $source_volume != "$target_volume" ]] || {
         echo 'Expected distinct database volumes, persistent identity state and a read-only PostgreSQL 16 source.' >&2
         exit 1
@@ -56,6 +94,7 @@ prepare_upgrade() {
     echo 'Migrating PostgreSQL 16 on an isolated copy.'
     # The dev certificate subdirectory must exist before mounting it.
     compose run --rm -T --no-deps cert-init
+    verify_worker_mounts
     require_offline
     compose --profile migration run --rm -T --no-deps postgres-export --offline-copy
     require_offline

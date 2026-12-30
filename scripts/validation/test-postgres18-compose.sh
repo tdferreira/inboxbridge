@@ -217,6 +217,22 @@ if [[ $mode == --crash ]]; then
     docker stop "$holder" >/dev/null
     grep -F "Another container is using PostgreSQL volume $volume." active.log
   done
+  # A Compose override must not silently redirect the worker to a volume
+  # other than the one the host checked. No worker may start on rejection.
+  python3 - <<'PYTHON'
+import json
+from pathlib import Path
+config = json.loads(Path('docker-compose.yml').read_text())
+for mount in config['services']['postgres-export']['volumes']:
+    if mount['target'] == '/original':
+        mount['source'] = 'postgres18_data'
+Path('mismatch.json').write_text(json.dumps(config))
+PYTHON
+  if COMPOSE_FILE=mismatch.json bash "$root/scripts/upgrade.sh" > mismatch.log 2>&1; then
+    echo 'Accepted a mismatched export volume' >&2
+    exit 1
+  fi
+  grep -F 'Migration worker mounts do not match' mismatch.log
   [[ $(source_digest) == "$before" ]]
   bash "$root/scripts/upgrade.sh" 2>&1 | tee recovery.log
   grep 'recovered and stopped cleanly on a private copy' recovery.log
