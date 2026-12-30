@@ -1652,6 +1652,18 @@ path awaits runtime verification. See [the review](docs/DEPENDENCIES.md#postgres
 for upgrade criteria and outstanding pgJDBC 42.7.14 advisories. Earlier
 successful validation predates this warning and restore test.
 
+### PostgreSQL 16 crash recovery in 0.8.7
+
+Use `bash scripts/upgrade.sh` from the deployment directory for standard
+upgrades. Keep custom Compose settings and freeze writers throughout.
+Only the host can inspect Docker volume users. Never grant the migration
+workers Docker access. Plain Compose retains the offline clean-stop guard.
+The host command checks both volumes for other mounts and authorizes private-copy WAL
+recovery only for the initial transfer of a stock local primary. Keep all
+identity, manifest and cutover checks. Run the synthetic `--crash` Compose
+rehearsal in CI and before image publication. The dev wrapper uses the
+same host checks with its isolated project settings.
+
 ### Preserve database state across releases (2026-12-28)
 
 Keep [the upgrade guide](docs/UPGRADE.md) current with the default database
@@ -1697,15 +1709,3 @@ marker until the schema and first user exist. Exercise container recreation
 before the first backend start. Existing or migrated clusters must fail
 closed on missing data. The offline recovery CLI accepts plain filenames
 inside a private working directory and refuses symlink inputs.
-
-### PostgreSQL 16 crash recovery in 0.8.7
-
-Use `bash scripts/upgrade.sh` from the deployment directory for standard
-upgrades. Keep custom Compose settings and freeze writers throughout.
-Only the host can inspect Docker volume users. Never grant the migration
-workers Docker access. Plain Compose retains the offline clean-stop guard.
-The host command checks for other mounts and authorizes private-copy WAL
-recovery only for the initial transfer of a stock local primary. Keep all
-identity, manifest and cutover checks. Run the synthetic `--crash` Compose
-rehearsal in CI and before image publication. The dev wrapper uses the
-same host checks with its isolated project settings.

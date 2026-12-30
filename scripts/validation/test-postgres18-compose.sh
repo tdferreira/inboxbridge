@@ -177,15 +177,17 @@ if [[ $mode == --crash ]]; then
   fi
   docker compose logs postgres-export | grep 'cleanly stopped primary'
   # Even a read-only mount in an unrelated container must block recovery.
-  holder=$(docker run --rm -d --network none \
-    --mount "type=volume,source=${project}_postgres_data,target=/original,readonly,volume-nocopy" \
-    postgres:16.16 sleep 90)
-  if bash "$root/scripts/upgrade.sh" > active.log 2>&1; then
-    echo 'Recovered a volume still in use' >&2
-    exit 1
-  fi
-  docker stop "$holder" >/dev/null
-  grep 'Another container is using' active.log
+  for volume in "${project}_postgres_data" "${project}_postgres18_data"; do
+    holder=$(docker run --rm -d --network none \
+      --mount "type=volume,source=$volume,target=/original,readonly,volume-nocopy" \
+      postgres:16.16 sleep 90)
+    if bash "$root/scripts/upgrade.sh" > active.log 2>&1; then
+      echo 'Accepted a migration volume still in use' >&2
+      exit 1
+    fi
+    docker stop "$holder" >/dev/null
+    grep -F "Another container is using PostgreSQL volume $volume." active.log
+  done
   [[ $(source_digest) == "$before" ]]
   bash "$root/scripts/upgrade.sh" 2>&1 | tee recovery.log
   grep 'recovered and stopped cleanly on a private copy' recovery.log

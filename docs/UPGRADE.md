@@ -41,8 +41,8 @@ an explicit PostgreSQL 18 volume, keep its override and volume selection.
    update both image references and use `bash scripts/upgrade.sh --no-build`
    with the same overrides. Keep any explicit database volume selection.
 
-   The script stops the project and checks Docker for other users of the old
-   volume. If a stock PostgreSQL 16 primary stopped abruptly, it replays WAL
+   The script stops the project and checks Docker for other users of both
+   migration volumes. If a stock PostgreSQL 16 primary stopped abruptly, it replays WAL
    on a private copy and checks the result before migration. Disable automated
    restarts and keep all other writers stopped until acceptance. Do not start
    another upgrade in parallel. Plain `docker compose down && docker compose up -d`

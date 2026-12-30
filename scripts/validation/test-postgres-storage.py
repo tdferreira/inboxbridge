@@ -35,6 +35,17 @@ class StorageTests(unittest.TestCase):
             self.assertIn('Refusing', result.stderr)
         return result.stdout.strip()
 
+    def test_unrelated_compose_project_is_never_stopped(self):
+        docker = self.volume / 'docker'
+        docker.write_text('#!/bin/sh\necho "$@" >> calls\necho postgres\n')
+        docker.chmod(0o700)
+        result = subprocess.run(['bash', str(ROOT / 'scripts/upgrade.sh')], cwd=self.volume,
+                                env={'PATH': str(self.volume) + os.pathsep + os.environ['PATH']},
+                                text=True, capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('deployment directory', result.stderr)
+        self.assertEqual((self.volume / 'calls').read_text(), 'compose config --services\n')
+
     def test_interrupted_source_requires_host_check_and_stock_primary(self):
         self.cluster(self.volume)
         pid = self.volume / 'postmaster.pid'

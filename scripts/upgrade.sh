@@ -6,17 +6,18 @@ set -euo pipefail
 compose() { docker compose ${compose_args[@]+"${compose_args[@]}"} "$@"; }
 
 require_offline() {
-    local clients
-    clients=$(docker ps -q --filter "volume=$source_volume")
-    if [[ -n $clients ]]; then
-        echo 'Another container is using the PostgreSQL 16 volume. Stop all writers before retrying.' >&2
-        exit 1
-    fi
+    local volume clients
+    for volume in "$source_volume" "$target_volume"; do
+        clients=$(docker ps -q --filter "volume=$volume")
+        if [[ -n $clients ]]; then
+            echo "Another container is using PostgreSQL volume $volume. Stop all writers before retrying." >&2
+            exit 1
+        fi
+    done
 }
 
 prepare_upgrade() {
-    local services id source_volume target_volume image driver action
-    services=$(compose config --services)
+    local id source_volume target_volume image driver action
     # Explicit external PostgreSQL 18 and PostgreSQL 16 overrides have no workers.
     grep -qx postgres-export <<<"$services" || return 0
     compose create --no-build postgres-export
@@ -65,6 +66,12 @@ case "${1:-}" in
     *) echo 'Usage: bash scripts/upgrade.sh [--no-build]' >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
+# Compose searches parent directories. Reject an unrelated project before down.
+services=$(compose config --services)
+if ! grep -qx postgres <<<"$services" || ! grep -qx cert-init <<<"$services"; then
+    echo 'Run the upgrade in the existing InboxBridge deployment directory.' >&2
+    exit 1
+fi
 compose down --timeout 120
 prepare_upgrade
 compose up -d ${up_args[@]+"${up_args[@]}"}
