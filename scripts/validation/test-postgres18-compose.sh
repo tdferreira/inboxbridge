@@ -154,6 +154,22 @@ PY
 }
 prepare_deployment
 if [[ $mode == --crash ]]; then
+  # Missing WAL must fail before recording a binding or staging a restore.
+  # Build a broken fixture in an anonymous volume without touching our source.
+  docker run --rm --network none \
+    --mount "type=volume,source=${project}_postgres_data,target=/fixture,readonly,volume-nocopy" \
+    --mount "type=bind,source=$PWD/docker,target=/opt/bridge,readonly" \
+    --mount type=volume,target=/original,volume-nocopy \
+    --tmpfs /upgrade --tmpfs /var/lib/inboxbridge-state postgres:16.16 bash -euo pipefail -c '
+      tar -C /fixture --exclude="pgdata/pg_wal/*" -cf - pgdata | tar -C /original -xf -
+      test -z "$(ls -A /original/pgdata/pg_wal)"
+      if bash /opt/bridge/postgres-upgrade.sh prepare --offline-copy > /tmp/failed.log 2>&1; then
+        exit 1
+      fi
+      grep "PostgreSQL 16 WAL recovery failed" /tmp/failed.log
+      test -s /original/pgdata/postmaster.pid
+      test -z "$(ls -A /upgrade)"
+      test -z "$(ls -A /var/lib/inboxbridge-state)"'
   # Plain Compose lacks host-side evidence of an offline volume.
   if docker compose up -d > plain.log 2>&1; then
     echo 'Accepted an interrupted source without checking its mounts' >&2
@@ -195,7 +211,11 @@ if [[ $mode != full ]]; then
   if [[ $mode == --crash ]]; then
     new_id=$(sql -c 'SELECT system_identifier FROM pg_control_system()')
     [[ $new_id != "$old_id" && -n $new_id ]]
-    [[ $(sql -c "INSERT INTO transition_probe(payload) VALUES (decode('abcd','hex')) RETURNING id") == 2 ]]
+    # WAL replay can advance a sequence past unused cached values.
+    previous=$(sql -c 'SELECT last_value FROM transition_probe_id_seq')
+    inserted=$(sql -c "INSERT INTO transition_probe(payload) VALUES (decode('abcd','hex')) RETURNING id")
+    [[ $previous -ge 1 && $inserted -eq $((previous + 1)) ]]
+    echo "Recovered sequence advanced from $previous to $inserted."
     bash "$root/scripts/upgrade.sh"
     docker compose up -d --wait postgres
     [[ $(sql -c 'SELECT system_identifier FROM pg_control_system()') == "$new_id" ]]
