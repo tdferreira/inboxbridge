@@ -2,9 +2,11 @@ package dev.inboxbridge.service.polling;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 import dev.inboxbridge.domain.ImapCheckpoint;
@@ -26,6 +28,10 @@ import jakarta.transaction.Transactional;
 public class SourcePollingStateService {
 
     private static final Duration MAX_BACKOFF = Duration.ofHours(6);
+    static final int MAX_READ_ATTEMPTS = 5;
+    static final Duration MIN_READ_ATTEMPT_SPACING = Duration.ofMinutes(4);
+
+    private final Map<String, Map<String, ReadAttempts>> unreadableMessages = new ConcurrentHashMap<>();
 
     @Inject
     SourcePollingStateRepository repository;
@@ -249,6 +255,38 @@ public class SourcePollingStateService {
             state.updatedAt = observedAt;
         }
         repository.persist(state);
+    }
+
+    /**
+     * Counts a failed download of one message. Polls shortly after each other count once, so a brief server problem
+     * cannot use up all attempts. The count is kept in memory only: a restart gives the message new attempts.
+     *
+     * @return true when the message failed too often and must be skipped
+     */
+    public boolean recordUnreadable(String sourceId, String messageKey, Instant now) {
+        return unreadableMessages.computeIfAbsent(sourceId, ignored -> new ConcurrentHashMap<>())
+                .merge(messageKey, new ReadAttempts(1, now), (known, first) ->
+                        now.isBefore(known.lastAttemptAt().plus(MIN_READ_ATTEMPT_SPACING))
+                                ? known
+                                : new ReadAttempts(known.count() + 1, now))
+                .count() >= MAX_READ_ATTEMPTS;
+    }
+
+    /** Forgets messages that were read, removed or passed since the previous poll. */
+    public void retainUnreadable(String sourceId, Collection<String> messageKeys) {
+        unreadableMessages.computeIfPresent(sourceId, (ignored, messages) -> {
+            messages.keySet().retainAll(messageKeys);
+            return messages.isEmpty() ? null : messages;
+        });
+    }
+
+    /** Whether the source has messages that failed to download and still have attempts left. */
+    public boolean hasUnreadableToRetry(String sourceId) {
+        return unreadableMessages.getOrDefault(sourceId, Map.of()).values().stream()
+                .anyMatch(attempts -> attempts.count() < MAX_READ_ATTEMPTS);
+    }
+
+    private record ReadAttempts(int count, Instant lastAttemptAt) {
     }
 
     @Transactional

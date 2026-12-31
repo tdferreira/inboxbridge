@@ -52,6 +52,36 @@ class SourcePollingStateServiceTest {
     }
 
     @Test
+    void unreadableMessageIsSkippedAfterFiveSpreadAttempts() {
+        SourcePollingStateService service = service();
+        Instant start = Instant.parse("2026-03-26T12:00:00Z");
+
+        for (int poll = 0; poll < 20; poll++) {
+            assertFalse(service.recordUnreadable("fetcher-1", "message-1", start.plusSeconds(poll)),
+                    "Polls shortly after each other count as one attempt");
+        }
+        for (int attempt = 1; attempt < 4; attempt++) {
+            assertFalse(service.recordUnreadable("fetcher-1", "message-1", start.plus(Duration.ofMinutes(5L * attempt))));
+        }
+        assertTrue(service.hasUnreadableToRetry("fetcher-1"));
+
+        assertTrue(service.recordUnreadable("fetcher-1", "message-1", start.plus(Duration.ofMinutes(20))));
+        assertFalse(service.hasUnreadableToRetry("fetcher-1"));
+    }
+
+    @Test
+    void unreadableMessageIsForgottenOnceItIsNoLongerReported() {
+        SourcePollingStateService service = service();
+        service.recordUnreadable("fetcher-1", "message-1", Instant.parse("2026-03-26T12:00:00Z"));
+
+        service.retainUnreadable("fetcher-1", List.of("message-1"));
+        assertTrue(service.hasUnreadableToRetry("fetcher-1"));
+
+        service.retainUnreadable("fetcher-1", List.of());
+        assertFalse(service.hasUnreadableToRetry("fetcher-1"));
+    }
+
+    @Test
     void successSchedulesOnClockAlignedBoundaries() {
         SourcePollingStateService service = service();
 

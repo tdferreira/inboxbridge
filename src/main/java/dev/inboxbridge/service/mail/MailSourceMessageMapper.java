@@ -11,11 +11,15 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
+import org.eclipse.angus.mail.iap.Response;
 import org.eclipse.angus.mail.imap.IMAPFolder;
+import org.eclipse.angus.mail.imap.protocol.BODY;
+import org.eclipse.angus.mail.imap.protocol.FetchResponse;
 import org.eclipse.angus.mail.pop3.POP3Folder;
 import org.jboss.logging.Logger;
 
 import dev.inboxbridge.domain.FetchedMessage;
+import dev.inboxbridge.domain.MessageReadFailure;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.mail.FetchProfile;
@@ -39,46 +43,90 @@ public class MailSourceMessageMapper {
     @Inject
     MimeHashService mimeHashService;
 
+    /**
+     * Downloads the messages. A message that cannot be downloaded completely stays in the result with a read
+     * failure, so callers can see the gap and never move a checkpoint past it.
+     */
     public List<FetchedMessage> toFetchedMessages(String sourceId, Folder folder, Message[] messages) {
         List<Message> sorted = new ArrayList<>(Arrays.asList(messages));
         if (!(folder instanceof POP3Folder)) {
             sorted.sort(Comparator.comparing(this::messageInstant));
         }
 
+        String folderName = safeFolderName(folder);
+        Long uidValidity = resolveUidValidity(folder);
+        // Capture every identity first: message numbers are not reliable anymore after a reconnect.
+        List<MessageMetadata> metadata = sorted.stream().map(this::captureMetadata).toList();
+        if (folder instanceof IMAPFolder && !folder.isOpen()) {
+            throw new IllegalStateException(
+                    "Connection closed while listing messages from source " + sourceId,
+                    new FolderClosedException(folder, "Connection closed while listing messages"));
+        }
+
         List<FetchedMessage> fetchedMessages = new ArrayList<>();
         Exception firstFailure = null;
         int failedMessages = 0;
-        String folderName = safeFolderName(folder);
-        Long uidValidity = resolveUidValidity(folder);
-        for (Message message : sorted) {
-            try {
-                MessageMetadata metadata = captureMetadata(message);
-                byte[] raw = toRawBytes(message);
-                String sha = mimeHashService().sha256Hex(raw);
-                String sourceMessageKey = resolveSourceMessageKey(sourceId, metadata, sha);
-                Optional<String> messageId = Optional.ofNullable(metadata.messageId());
-                fetchedMessages.add(new FetchedMessage(
-                        sourceId,
-                        sourceMessageKey,
-                        messageId,
-                        metadata.instant(),
-                        Optional.ofNullable(folderName),
-                        uidValidity,
-                        metadata.uid(),
-                        metadata.popUidl(),
-                        raw));
-            } catch (MessagingException | IOException e) {
-                failedMessages++;
-                if (firstFailure == null) {
-                    firstFailure = e;
+        boolean reopened = false;
+        boolean connectionLost = false;
+        for (int index = 0; index < sorted.size(); index++) {
+            Message message = sorted.get(index);
+            MessageMetadata identity = metadata.get(index);
+            Exception failure;
+            if (connectionLost) {
+                failure = firstFailure;
+            } else {
+                try {
+                    if (folder != null && !folder.isOpen()) {
+                        reopened = true;
+                        connectionLost = !reopen(folder);
+                        if (connectionLost) {
+                            throw new FolderClosedException(folder, "Connection to the mailbox was lost");
+                        }
+                    }
+                    byte[] raw = null;
+                    Message current = reopened ? findAgain(folder, message, identity) : message;
+                    if (current != null) {
+                        try {
+                            raw = downloadCompletely(folder, current, identity);
+                        } catch (MessagingException | IOException firstAttempt) {
+                            LOG.debugf(firstAttempt, "Downloading message %s from source %s again", safeMessageNumber(message), sourceId);
+                            if (folder != null && !folder.isOpen()) {
+                                reopened = true;
+                                connectionLost = !reopen(folder);
+                            }
+                            if (folder == null || connectionLost) {
+                                throw firstAttempt;
+                            }
+                            current = findAgain(folder, message, identity);
+                            raw = current == null ? null : downloadCompletely(folder, current, identity);
+                        }
+                    }
+                    if (raw == null) {
+                        LOG.infof("Message %s from source %s was removed from the mailbox before it was downloaded",
+                                safeMessageNumber(message), sourceId);
+                        continue;
+                    }
+                    String sha = mimeHashService().sha256Hex(raw);
+                    fetchedMessages.add(fetchedMessage(sourceId, folderName, uidValidity, identity, sha, raw, null));
+                    continue;
+                } catch (MessagingException | IOException e) {
+                    failure = e;
+                    LOG.warnf(e,
+                            "Skipping message %s from source %s after materialization failure",
+                            safeMessageNumber(message),
+                            sourceId);
                 }
-                LOG.warnf(e,
-                        "Skipping message %s from source %s after materialization failure",
-                        safeMessageNumber(message),
-                        sourceId);
             }
+            failedMessages++;
+            if (firstFailure == null) {
+                firstFailure = failure;
+            }
+            String reason = Optional.ofNullable(failure.getMessage()).orElse(failure.getClass().getSimpleName());
+            byte[] nothing = new byte[0];
+            fetchedMessages.add(fetchedMessage(sourceId, folderName, uidValidity, identity,
+                    mimeHashService().sha256Hex(nothing), nothing, new MessageReadFailure(reason, connectionLost)));
         }
-        if (failedMessages > 0 && fetchedMessages.isEmpty() && firstFailure != null) {
+        if (connectionLost && failedMessages == fetchedMessages.size()) {
             throw new IllegalStateException("Failed to materialize message from source " + sourceId, firstFailure);
         }
         if (failedMessages > 0) {
@@ -88,6 +136,27 @@ public class MailSourceMessageMapper {
                     sourceId);
         }
         return fetchedMessages;
+    }
+
+    private FetchedMessage fetchedMessage(
+            String sourceId,
+            String folderName,
+            Long uidValidity,
+            MessageMetadata identity,
+            String sha,
+            byte[] raw,
+            MessageReadFailure readFailure) {
+        return new FetchedMessage(
+                sourceId,
+                resolveSourceMessageKey(sourceId, identity, sha),
+                Optional.ofNullable(identity.messageId()),
+                identity.instant(),
+                Optional.ofNullable(folderName),
+                uidValidity,
+                identity.uid(),
+                identity.popUidl(),
+                raw,
+                readFailure);
     }
 
     public List<FetchedMessage> toFetchedMessages(String sourceId, Message[] messages) {
@@ -220,19 +289,41 @@ public class MailSourceMessageMapper {
                 .encodeToString(folderName.getBytes(StandardCharsets.UTF_8));
     }
 
-    private byte[] toRawBytes(Message message) throws MessagingException, IOException {
+    private byte[] downloadCompletely(Folder folder, Message message, MessageMetadata identity) throws MessagingException, IOException {
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-        try {
-            message.writeTo(outputStream);
-        } catch (FolderClosedException closed) {
-            Message reopenedMessage = reopenMessage(message);
-            if (reopenedMessage == null) {
-                throw closed;
-            }
-            outputStream.reset();
-            reopenedMessage.writeTo(outputStream);
+        message.writeTo(outputStream);
+        byte[] raw = outputStream.toByteArray();
+        if (folder instanceof IMAPFolder imapFolder && identity.uid() != null) {
+            requireComplete(imapFolder, identity.uid(), message.getSize(), raw.length);
         }
-        return outputStream.toByteArray();
+        return raw;
+    }
+
+    /**
+     * Jakarta Mail treats a refused download as the end of the message, which leaves an empty or cut-off message.
+     * Reported sizes are not exact on every server, so a short message is confirmed by asking for the next byte.
+     */
+    private void requireComplete(IMAPFolder folder, long uid, int reportedSize, int length) throws MessagingException, IOException {
+        if (reportedSize == 0 || (length > 0 && length >= reportedSize && reportedSize > 0)) {
+            return;
+        }
+        boolean complete = length > 0 && (Boolean) folder.doCommand(protocol -> {
+            Response[] responses = protocol.command("UID FETCH " + uid + " (BODY.PEEK[]<" + length + ".1>)", null);
+            protocol.notifyResponseHandlers(responses);
+            protocol.handleResult(responses[responses.length - 1]);
+            for (Response response : responses) {
+                BODY body = response instanceof FetchResponse fetchResponse ? fetchResponse.getItem(BODY.class) : null;
+                if (body != null) {
+                    int available = body.getByteArray() == null ? 0 : body.getByteArray().getCount();
+                    // Without an origin the server ignored the offset and returned the whole message.
+                    return available == 0 || (body.getOrigin() < 0 && available <= length);
+                }
+            }
+            return false;
+        });
+        if (!complete) {
+            throw new IOException("The mail server returned only " + length + " of " + reportedSize + " bytes");
+        }
     }
 
     private void prefetchMessageMetadata(Folder folder, Message[] messages) throws MessagingException {
@@ -247,24 +338,34 @@ public class MailSourceMessageMapper {
         folder.fetch(messages, fetchProfile);
     }
 
-    private Message reopenMessage(Message originalMessage) {
+    private boolean reopen(Folder folder) {
         try {
-            Folder folder = originalMessage.getFolder();
-            if (folder == null) {
-                return null;
-            }
-            if (!folder.isOpen()) {
-                folder.open(Folder.READ_ONLY);
-            }
-            int messageNumber = originalMessage.getMessageNumber();
-            if (messageNumber <= 0 || messageNumber > folder.getMessageCount()) {
-                return null;
-            }
-            return folder.getMessage(messageNumber);
-        } catch (MessagingException reopenFailure) {
+            folder.open(Folder.READ_ONLY);
+            return true;
+        } catch (MessagingException | IllegalStateException reopenFailure) {
             LOG.warn("Unable to reopen IMAP folder after a message materialization failure", reopenFailure);
-            return null;
+            return false;
         }
+    }
+
+    /** Finds the same message again, or returns null when it no longer exists in the mailbox. */
+    private Message findAgain(Folder folder, Message original, MessageMetadata identity) throws MessagingException {
+        if (folder instanceof IMAPFolder imapFolder && identity.uid() != null) {
+            if (identity.uidValidity() != null && identity.uidValidity() != imapFolder.getUIDValidity()) {
+                throw new MessagingException("The mailbox was renumbered while messages were downloaded");
+            }
+            return imapFolder.getMessageByUID(identity.uid());
+        }
+        int messageNumber = original.getMessageNumber();
+        if (messageNumber <= 0 || messageNumber > folder.getMessageCount()) {
+            throw new MessagingException("The mailbox changed while messages were downloaded");
+        }
+        Message found = folder.getMessage(messageNumber);
+        if (folder instanceof POP3Folder pop3Folder && identity.popUidl() != null
+                && !identity.popUidl().equals(pop3Folder.getUID(found))) {
+            throw new MessagingException("The mailbox changed while messages were downloaded");
+        }
+        return found;
     }
 
     private Folder inferredFolder(Message[] messages) {

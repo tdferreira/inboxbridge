@@ -33,6 +33,7 @@ public class PollingSourceExecutionService {
     private static final String DESTINATION_MAILBOX_NOT_CONFIGURED_MESSAGE =
             "Destination mailbox is not configured. Open My Destination Mailbox and connect the mailbox that should receive imported mail before running polling.";
     private static final String GMAIL_INVALID_ATTACHMENT_CODE = "gmail_invalid_attachment";
+    private static final String MESSAGE_UNREADABLE_CODE = "source_message_unreadable";
     private static final String STOPPED_BY_USER_MESSAGE = "Stopped by user.";
 
     private static final Logger LOG = Logger.getLogger(PollingSourceExecutionService.class);
@@ -86,6 +87,10 @@ public class PollingSourceExecutionService {
         boolean stoppedByUser = false;
         boolean completedBatch = false;
         int invalidAttachmentCount = 0;
+        int unreadableCount = 0;
+        int abandonedCount = 0;
+        int connectionLostCount = 0;
+        SourceCheckpointProgress progress = null;
         PollThrottleService.ThrottleLease sourceLease = PollThrottleService.ThrottleLease.noopLease();
         long sourceThrottleWaitMillis = 0L;
         long destinationThrottleWaitMillis = 0L;
@@ -149,6 +154,10 @@ public class PollingSourceExecutionService {
                 LOG.debugf(spamProbeError, "Unable to inspect spam/junk mailbox for source %s", emailAccount.id());
             }
             List<FetchedMessage> messages = mailSourceClient.fetch(emailAccount, settings.fetchWindow());
+            SourceCheckpointProgress checkpointProgress = new SourceCheckpointProgress(
+                    messages, emailAccount.protocol() == InboxBridgeConfig.Protocol.IMAP);
+            progress = checkpointProgress;
+            retainUnreadable(emailAccount, messages);
             long totalBytes = totalBytes(messages);
             long processedBytes = 0L;
             publishLiveProgress(liveRunId, emailAccount.id(), messages.size(), totalBytes, processedBytes, fetched, imported, duplicates);
@@ -156,6 +165,22 @@ public class PollingSourceExecutionService {
                 if (!awaitLiveCheckpoint(liveRunId)) {
                     stoppedByUser = true;
                     break;
+                }
+                if (!message.readable()) {
+                    if (message.readFailure().connectionLost()) {
+                        connectionLostCount++;
+                    } else if (recordUnreadable(emailAccount, message)) {
+                        abandonedCount++;
+                        LOG.warnf(
+                                "Giving up on source message %s from %s: %s; the original stays in the source mailbox",
+                                message.sourceMessageKey(),
+                                emailAccount.id(),
+                                message.readFailure().reason());
+                        checkpointProgress.finish(message).ifPresent(safe -> recordSourceCheckpoint(emailAccount, safe));
+                    } else {
+                        unreadableCount++;
+                    }
+                    continue;
                 }
                 fetched++;
                 processedBytes += message.rawMessage().length;
@@ -165,7 +190,7 @@ public class PollingSourceExecutionService {
                     if (!duplicateStatus.preserveSourceOriginal()) {
                         mailSourceClient.applyPostPollSettings(emailAccount, message);
                     }
-                    recordSourceCheckpoint(emailAccount, message);
+                    checkpointProgress.finish(message).ifPresent(safe -> recordSourceCheckpoint(emailAccount, safe));
                     duplicates++;
                     publishLiveProgress(liveRunId, emailAccount.id(), messages.size(), totalBytes, processedBytes, fetched, imported, duplicates);
                     continue;
@@ -184,14 +209,14 @@ public class PollingSourceExecutionService {
                     } else {
                         mailSourceClient.applyPostPollSettings(emailAccount, message);
                     }
-                    recordSourceCheckpoint(emailAccount, message);
+                    checkpointProgress.finish(message).ifPresent(safe -> recordSourceCheckpoint(emailAccount, safe));
                     destinationThrottleAudit = recordDestinationThrottleSuccess(emailAccount.destination());
                     imported++;
                     importedBytes += message.rawMessage().length;
                     publishLiveProgress(liveRunId, emailAccount.id(), messages.size(), totalBytes, processedBytes, fetched, imported, duplicates);
                 } catch (RuntimeException destinationError) {
                     if (GmailInvalidAttachmentException.isPolicyRejection(destinationError)) {
-                        recordSourceCheckpoint(emailAccount, message);
+                        checkpointProgress.finish(message).ifPresent(safe -> recordSourceCheckpoint(emailAccount, safe));
                         invalidAttachmentCount++;
                         LOG.warnf(
                                 "Skipping source message %s from %s because Gmail permanently rejected an invalid attachment",
@@ -214,6 +239,10 @@ public class PollingSourceExecutionService {
                     releaseThrottle(destinationLease);
                 }
             }
+            if (!stoppedByUser && connectionLostCount > 0) {
+                throw new IllegalStateException("I/O error: the connection to the mail server was lost while downloading mail; "
+                        + connectionLostCount + " message(s) will be retried");
+            }
             if (!stoppedByUser) {
                 completedBatch = true;
                 if (invalidAttachmentCount > 0) {
@@ -223,6 +252,11 @@ public class PollingSourceExecutionService {
                             emailAccount.id(),
                             error,
                             null);
+                }
+                if (unreadableCount > 0 || abandonedCount > 0) {
+                    String unreadable = unreadableMessage(emailAccount.id(), unreadableCount, abandonedCount);
+                    error = error == null ? unreadable : unreadable + " " + error;
+                    errorDetail = new PollRunError(MESSAGE_UNREADABLE_CODE, emailAccount.id(), error, null);
                 }
             }
         } catch (RuntimeException e) {
@@ -238,6 +272,7 @@ public class PollingSourceExecutionService {
             }
         } finally {
             releaseThrottle(sourceLease);
+            holdCheckpointBeforeUnfinished(emailAccount, progress);
             Instant finishedAt = Instant.now();
             if (stoppedByUser) {
                 recordSourcePollEvent(
@@ -310,6 +345,61 @@ public class PollingSourceExecutionService {
                 spamJunkMessageCount,
                 List.copyOf(spamJunkFolderSummaries),
                 errorDetail);
+    }
+
+    /**
+     * Without a checkpoint the next poll only looks at the newest messages, and new mail could push an unfinished
+     * message out of that window. Storing the position just before it keeps the message in reach.
+     */
+    private void holdCheckpointBeforeUnfinished(RuntimeEmailAccount emailAccount, SourceCheckpointProgress progress) {
+        if (progress == null || sourcePollingStateService == null
+                || emailAccount.protocol() != InboxBridgeConfig.Protocol.IMAP) {
+            return;
+        }
+        for (FetchedMessage unfinished : progress.firstUnfinished()) {
+            if (unfinished.uid() == null || unfinished.uid() <= 1L) {
+                continue;
+            }
+            try {
+                sourcePollingStateService.recordImapCheckpoint(
+                        emailAccount.id(),
+                        DestinationIdentityKeys.forTarget(emailAccount.destination()),
+                        unfinished.folderName().orElse(emailAccount.folder().orElse("INBOX")),
+                        unfinished.uidValidity(),
+                        unfinished.uid() - 1L,
+                        Instant.now());
+            } catch (RuntimeException checkpointError) {
+                LOG.warnf(checkpointError, "Unable to hold the checkpoint for source %s", emailAccount.id());
+            }
+        }
+    }
+
+    private void retainUnreadable(RuntimeEmailAccount emailAccount, List<FetchedMessage> messages) {
+        if (sourcePollingStateService != null) {
+            sourcePollingStateService.retainUnreadable(emailAccount.id(), messages.stream()
+                    .filter(message -> !message.readable())
+                    .map(FetchedMessage::sourceMessageKey)
+                    .toList());
+        }
+    }
+
+    private boolean recordUnreadable(RuntimeEmailAccount emailAccount, FetchedMessage message) {
+        return sourcePollingStateService != null
+                && sourcePollingStateService.recordUnreadable(emailAccount.id(), message.sourceMessageKey(), Instant.now());
+    }
+
+    private String unreadableMessage(String sourceId, int unreadableCount, int abandonedCount) {
+        StringBuilder text = new StringBuilder("Source ").append(sourceId).append(": ");
+        if (abandonedCount > 0) {
+            text.append(abandonedCount).append(abandonedCount == 1 ? " message was" : " messages were")
+                    .append(" skipped after repeated failed downloads; the original stays in the source mailbox.");
+        }
+        if (unreadableCount > 0) {
+            text.append(abandonedCount > 0 ? " " : "")
+                    .append(unreadableCount).append(unreadableCount == 1 ? " message" : " messages")
+                    .append(" could not be downloaded completely and will be retried.");
+        }
+        return text.toString();
     }
 
     private String invalidAttachmentMessage(String sourceId, int invalidAttachmentCount) {

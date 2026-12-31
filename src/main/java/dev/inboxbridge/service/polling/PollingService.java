@@ -374,6 +374,7 @@ public class PollingService {
             return true;
         }
         if (imapIdleHealthService == null) return false;
+        if (isIdleRetryDue(emailAccount, now)) return true;
         if (imapIdleHealthService.isSafetyPollingEnabled(emailAccount)) {
             return imapIdleHealthService.isSafetyPollDue(emailAccount, now,
                     sourcePollingStateService.viewForSource(emailAccount.id())
@@ -381,6 +382,15 @@ public class PollingService {
         }
         // Retain the former disconnected-watcher policy only when the new deadline is disabled.
         return imapIdleHealthService.shouldSchedulerFallback(emailAccount.id(), now)
+                && sourcePollingStateService.eligibility(emailAccount.id(), effectiveSettingsFor(emailAccount), now, false, false).shouldPoll();
+    }
+
+    /** A healthy IDLE connection only reports new mail, so mail left over from a failed import needs its own retry. */
+    private boolean isIdleRetryDue(RuntimeEmailAccount emailAccount, Instant now) {
+        boolean unfinished = sourcePollingStateService.hasUnreadableToRetry(emailAccount.id())
+                || sourcePollingStateService.viewForSource(emailAccount.id())
+                        .map(state -> state.consecutiveFailures() > 0).orElse(false);
+        return unfinished
                 && sourcePollingStateService.eligibility(emailAccount.id(), effectiveSettingsFor(emailAccount), now, false, false).shouldPoll();
     }
 

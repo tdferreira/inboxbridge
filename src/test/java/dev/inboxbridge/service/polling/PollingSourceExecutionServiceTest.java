@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.inboxbridge.config.InboxBridgeConfig;
 import dev.inboxbridge.domain.FetchedMessage;
+import dev.inboxbridge.domain.MessageReadFailure;
 import dev.inboxbridge.domain.ImapAppendDestinationTarget;
 import dev.inboxbridge.domain.MailDestinationTarget;
 import dev.inboxbridge.domain.RuntimeEmailAccount;
@@ -86,6 +87,47 @@ class PollingSourceExecutionServiceTest {
         assertEquals(List.of("alice"), sourcePollEventService.actorUsernames);
         assertEquals(1, sourcePollEventService.errors.size());
         assertTrue(sourcePollEventService.errors.getFirst().contains("Destination mailbox is not configured"));
+    }
+
+    @Test
+    void executeHoldsCheckpointBeforeUnreadableMessageUntilItIsGivenUp() {
+        RecordingMailSourceClient mailSourceClient = new RecordingMailSourceClient();
+        mailSourceClient.messages = List.of(
+                popMessage("uidl-1", null),
+                popMessage("uidl-2", new MessageReadFailure("cut off", false)),
+                popMessage("uidl-3", null));
+        RecordingSourcePollingStateService pollingStateService = new RecordingSourcePollingStateService();
+        RecordingDestinationService destinationService = new RecordingDestinationService(true);
+        PollingSourceExecutionService service = new PollingSourceExecutionService(
+                mailSourceClient,
+                new RecordingImportDeduplicationService(false),
+                new SingleMailDestinationServices(destinationService),
+                new NoopSourcePollEventService(),
+                pollingStateService,
+                null,
+                null,
+                null);
+
+        PollingSourceExecutionService.SourceExecutionOutcome retrying = service.execute(
+                runtimePopAccount(), "scheduler", settings(), null, null, "AUTOMATIC");
+
+        assertEquals(2, retrying.imported());
+        assertEquals("source_message_unreadable", retrying.error().code());
+        assertTrue(retrying.error().message().contains("will be retried"));
+        assertEquals(List.of("uidl-1"), pollingStateService.recordedPopCheckpoints);
+
+        pollingStateService.recordedPopCheckpoints.clear();
+        pollingStateService.giveUpUnreadable = true;
+        PollingSourceExecutionService.SourceExecutionOutcome givenUp = service.execute(
+                runtimePopAccount(), "scheduler", settings(), null, null, "AUTOMATIC");
+
+        assertTrue(givenUp.error().message().contains("skipped after repeated failed downloads"));
+        assertEquals("uidl-3", pollingStateService.recordedPopCheckpoints.getLast());
+    }
+
+    private static FetchedMessage popMessage(String uidl, MessageReadFailure failure) {
+        return new FetchedMessage("source-pop", "source-pop:uidl:" + uidl, Optional.of("<" + uidl + "@example.com>"),
+                Instant.parse("2026-04-07T10:00:00Z"), Optional.empty(), null, null, uidl, uidl.getBytes(), failure);
     }
 
     @Test
@@ -495,6 +537,12 @@ class PollingSourceExecutionServiceTest {
         private final List<String> successSourceIds = new java.util.ArrayList<>();
         private final List<String> failureSourceIds = new java.util.ArrayList<>();
         private final List<String> recordedPopCheckpoints = new java.util.ArrayList<>();
+        private boolean giveUpUnreadable;
+
+        @Override
+        public boolean recordUnreadable(String sourceId, String messageKey, Instant now) {
+            return giveUpUnreadable;
+        }
 
         @Override
         public void recordSuccess(String sourceId, Instant finishedAt, PollingSettingsService.EffectivePollingSettings settings) {

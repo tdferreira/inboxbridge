@@ -449,6 +449,177 @@ class PollingServiceGreenMailIntegrationTest {
     }
 
     @Test
+    void messageThatFailsAfterHigherUidWasImportedIsRetriedOnNextPoll() throws Exception {
+        // UID 1 is newer than UID 2, as after copying old mail into a folder, so UID 2 is imported first.
+        appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "low-uid", "Newer message", "<low-uid@example.com>",
+                Instant.parse("2026-04-07T10:00:00Z"));
+        appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "high-uid", "Older message", "<high-uid@example.com>",
+                Instant.parse("2026-04-06T10:00:00Z"));
+
+        FailingOnceDestinationService destinationService = new FailingOnceDestinationService("<low-uid@example.com>");
+        PollingService service = pollService(
+                List.of(runtimeGmailApiAccount("INBOX", "")),
+                new RecordingImportedMessageRepository(),
+                new InMemoryReadyCheckpointSourcePollingStateService(),
+                destinationService);
+
+        PollRunResult firstRun = service.runPoll("greenmail-integration:out-of-order:first");
+
+        assertEquals(1, firstRun.getErrorDetails().size());
+        assertEquals(List.of("<high-uid@example.com>"), destinationService.importedMessageIds);
+
+        service.runPoll("greenmail-integration:out-of-order:second");
+
+        assertEquals(
+                List.of("<high-uid@example.com>", "<low-uid@example.com>"),
+                destinationService.importedMessageIds,
+                "The message that failed must be imported by the next poll");
+    }
+
+    @Test
+    void messageThatCouldNotBeReadIsRetriedOnNextPollWhenLaterMessagesSucceeded() throws Exception {
+        appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "alpha", "First message", "<alpha-read@example.com>");
+        appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "beta", "Second message", "<beta-read@example.com>");
+        appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "gamma", "Third message", "<gamma-read@example.com>");
+
+        InMemoryReadyCheckpointSourcePollingStateService sourcePollingStateService = new InMemoryReadyCheckpointSourcePollingStateService();
+        PollingService service = pollService(
+                List.of(runtimeAccount()),
+                new RecordingImportedMessageRepository(),
+                sourcePollingStateService);
+        service.mailSourceClient = MailSourceStandaloneFactory.client(
+                new FixedPollingSettingsService(),
+                sourcePollingStateService,
+                new ReadFailingOnceMimeHashService("<beta-read@example.com>"),
+                null,
+                null,
+                null);
+
+        service.runPoll("greenmail-integration:unreadable:first");
+
+        assertEquals(
+                List.of("alpha", "gamma"),
+                sortedSubjects(listSubjects(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD, DESTINATION_FOLDER)));
+
+        service.runPoll("greenmail-integration:unreadable:second");
+
+        assertEquals(
+                List.of("alpha", "beta", "gamma"),
+                sortedSubjects(listSubjects(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD, DESTINATION_FOLDER)),
+                "The message that could not be read must be imported by the next poll");
+    }
+
+    @Test
+    void droppedConnectionDuringDownloadIsRetriedAndNoMessageIsLost() throws Exception {
+        appendNumberedMessages(5, 300);
+        try (FaultyImapProxy proxy = new FaultyImapProxy(sourceMail.getImap().getPort(), FaultyImapProxy.Fault.CLOSE_CONNECTION, 2, 0, 1, 0)) {
+            PollingService service = checkpointingPollService(proxiedAccount(proxy, SourceFetchMode.POLLING, SourcePostPollAction.NONE));
+
+            PollRunResult result = service.runPoll("greenmail-integration:dropped-connection");
+
+            assertTrue(result.getErrorDetails().isEmpty());
+            assertEquals(5, result.getImported());
+            assertEquals(numberedSubjects(5), importedSubjects());
+        }
+    }
+
+    @Test
+    void messagesLeftAfterLostConnectionAreReportedAndImportedLater() throws Exception {
+        appendNumberedMessages(5, 300);
+        try (FaultyImapProxy proxy = new FaultyImapProxy(sourceMail.getImap().getPort(), FaultyImapProxy.Fault.CLOSE_CONNECTION, 2, 0, 1, 1)) {
+            PollingService service = checkpointingPollService(proxiedAccount(proxy, SourceFetchMode.POLLING, SourcePostPollAction.NONE));
+
+            PollRunResult firstRun = service.runPoll("greenmail-integration:lost-connection:first");
+
+            assertEquals(1, firstRun.getImported());
+            assertEquals(1, firstRun.getErrorDetails().size(), "A lost connection must be visible");
+
+            PollRunResult secondRun = service.runPoll("greenmail-integration:lost-connection:second");
+
+            assertTrue(secondRun.getErrorDetails().isEmpty());
+            assertEquals(numberedSubjects(5), importedSubjects());
+        }
+    }
+
+    @Test
+    void downloadRefusedHalfwayNeverImportsPartialMessageOrDeletesOriginal() throws Exception {
+        appendNumberedMessages(3, 50_000);
+        // Two download attempts, each followed by the check whether the server has more of the message.
+        try (FaultyImapProxy proxy = new FaultyImapProxy(sourceMail.getImap().getPort(), FaultyImapProxy.Fault.REFUSE_DOWNLOAD, 2, 16_384, 4, 0)) {
+            PollingService service = checkpointingPollService(proxiedAccount(proxy, SourceFetchMode.POLLING, SourcePostPollAction.DELETE));
+
+            PollRunResult firstRun = service.runPoll("greenmail-integration:refused-halfway:first");
+
+            assertEquals("source_message_unreadable", firstRun.getErrorDetails().getFirst().code());
+            assertEquals(List.of("message-1", "message-3"), importedSubjects());
+            assertEquals(List.of("message-2"), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
+
+            PollRunResult secondRun = service.runPoll("greenmail-integration:refused-halfway:second");
+
+            assertTrue(secondRun.getErrorDetails().isEmpty());
+            assertEquals(numberedSubjects(3), importedSubjects());
+            assertTrue(textContent(new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(
+                    readRawMessage(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD, DESTINATION_FOLDER, "message-2"))))
+                    .contains("end of message 2"), "The message must be complete");
+            assertEquals(List.of(), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
+        }
+    }
+
+    @Test
+    void refusedDownloadNeverImportsAnEmptyMessage() throws Exception {
+        appendNumberedMessages(1, 300);
+        try (FaultyImapProxy proxy = new FaultyImapProxy(sourceMail.getImap().getPort(), FaultyImapProxy.Fault.REFUSE_DOWNLOAD, 1, 0, 2, 0)) {
+            RecordingImportedMessageRepository history = new RecordingImportedMessageRepository();
+            PollingService service = pollService(
+                    List.of(proxiedAccount(proxy, SourceFetchMode.POLLING, SourcePostPollAction.NONE)),
+                    history,
+                    new InMemoryReadyCheckpointSourcePollingStateService());
+
+            assertEquals(1, service.runPoll("greenmail-integration:refused:first").getErrorDetails().size());
+            assertTrue(history.importedMessages.isEmpty());
+
+            service.runPoll("greenmail-integration:refused:second");
+            assertEquals(numberedSubjects(1), importedSubjects());
+        }
+    }
+
+    @Test
+    void completeMessagesAreImportedWhenServerReportsWrongSizes() throws Exception {
+        appendNumberedMessages(3, 300);
+        try (FaultyImapProxy proxy = new FaultyImapProxy(sourceMail.getImap().getPort(), FaultyImapProxy.Fault.REPORT_LARGER_SIZES, 1, 0, 0, 0)) {
+            PollingService service = checkpointingPollService(proxiedAccount(proxy, SourceFetchMode.POLLING, SourcePostPollAction.NONE));
+
+            PollRunResult result = service.runPoll("greenmail-integration:wrong-sizes");
+
+            assertTrue(result.getErrorDetails().isEmpty());
+            assertEquals(numberedSubjects(3), importedSubjects());
+        }
+    }
+
+    @Test
+    void schedulerRetriesFailedIdleImportWhileIdleConnectionIsHealthy() throws Exception {
+        appendNumberedMessages(1, 300);
+        try (FaultyImapProxy proxy = new FaultyImapProxy(sourceMail.getImap().getPort(), FaultyImapProxy.Fault.CLOSE_CONNECTION, 1, 0, 1, 1)) {
+            RuntimeEmailAccount account = proxiedAccount(proxy, SourceFetchMode.IDLE, SourcePostPollAction.NONE);
+            InMemorySourcePollingStateRepository states = new InMemorySourcePollingStateRepository();
+            PollingService service = pollService(List.of(account), new RecordingImportedMessageRepository(),
+                    new SourcePollingStateService(states, new InMemorySourceImapCheckpointRepository(), new FixedPollingSettingsService()));
+            service.imapIdleHealthService = new dev.inboxbridge.service.mail.ImapIdleHealthService();
+            service.imapIdleHealthService.markConnected(account.id(), Instant.now());
+
+            assertEquals(1, service.runIdleTriggeredPollForSource(account).getErrorDetails().size());
+            assertEquals(0, service.runPoll("scheduler").getImported(), "The cooldown must be respected");
+
+            SourcePollingState state = states.findBySourceId(account.id()).orElseThrow();
+            state.cooldownUntil = Instant.now().minusSeconds(1);
+            state.nextPollAt = state.cooldownUntil;
+
+            assertEquals(1, service.runPoll("scheduler").getImported(), "The failed import must not wait for new mail");
+            assertEquals(0, service.runPoll("scheduler").getFetched(), "A healthy source is left to IDLE again");
+        }
+    }
+
+    @Test
     void greenmailImapFolderNamesDriveGmailFolderLabelMappings() throws Exception {
         appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "inbox-alpha", "Inbox message", "<gmail-label-inbox@example.com>");
         appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "Projects/2026", "project-beta", "Project message", "<gmail-label-project@example.com>");
@@ -1152,6 +1323,37 @@ class PollingServiceGreenMailIntegrationTest {
                 assertEquals(1, listSubjects(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD, DESTINATION_FOLDER).size());
             }
         }
+    }
+
+    private PollingService checkpointingPollService(RuntimeEmailAccount account) {
+        return pollService(List.of(account), new RecordingImportedMessageRepository(), new InMemoryReadyCheckpointSourcePollingStateService());
+    }
+
+    private void appendNumberedMessages(int count, int size) throws Exception {
+        for (int number = 1; number <= count; number++) {
+            appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "message-" + number,
+                    "A line of text\r\n".repeat(size / 16) + "end of message " + number, "<numbered-" + number + "@example.com>",
+                    Instant.parse("2026-04-06T10:00:00Z").plusSeconds(number * 60L));
+        }
+    }
+
+    private static List<String> numberedSubjects(int count) {
+        return java.util.stream.IntStream.rangeClosed(1, count).mapToObj(number -> "message-" + number).toList();
+    }
+
+    private List<String> importedSubjects() throws Exception {
+        return sortedSubjects(listSubjects(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD, DESTINATION_FOLDER));
+    }
+
+    private RuntimeEmailAccount proxiedAccount(FaultyImapProxy proxy, SourceFetchMode fetchMode, SourcePostPollAction action) {
+        RuntimeEmailAccount account = runtimeAccountWithFetchMode(fetchMode);
+        return new RuntimeEmailAccount(
+                account.id(), account.ownerKind(), account.ownerUserId(), account.ownerUsername(), account.enabled(),
+                account.protocol(), account.host(), proxy.port(), account.tls(), account.authMethod(), account.oauthProvider(),
+                account.username(), account.password(), account.oauthRefreshToken(), account.folder(), account.unreadOnly(),
+                account.fetchMode(), account.customLabel(), account.folderLabelMappings(),
+                account.spamJunkStrategy(), account.spamJunkSourceFolder(),
+                new SourcePostPollSettings(false, action, Optional.empty()), account.destination());
     }
 
     private PollingService pollService(RuntimeEmailAccount runtimeAccount) {
@@ -2461,6 +2663,70 @@ class PollingServiceGreenMailIntegrationTest {
             }
             importedMessageIds.add(messageId);
             return new MailImportResponse("gmail-message-" + importedMessageIds.size(), null);
+        }
+    }
+
+    /** Fails once for one message with a temporary error, then accepts everything. */
+    private static final class FailingOnceDestinationService implements MailDestinationService {
+        private final String failingMessageId;
+        private final List<String> importedMessageIds = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private boolean failed;
+
+        private FailingOnceDestinationService(String failingMessageId) {
+            this.failingMessageId = failingMessageId;
+        }
+
+        @Override
+        public boolean supports(MailDestinationTarget target) {
+            return target instanceof GmailApiDestinationTarget;
+        }
+
+        @Override
+        public boolean isLinked(MailDestinationTarget target) {
+            return true;
+        }
+
+        @Override
+        public String notLinkedMessage(MailDestinationTarget target) {
+            return "Gmail destination is not linked.";
+        }
+
+        @Override
+        public MailImportResponse importMessage(MailDestinationTarget target, RuntimeEmailAccount bridge, FetchedMessage message) {
+            String messageId = message.messageIdHeader().orElseThrow();
+            if (!failed && failingMessageId.equals(messageId)) {
+                failed = true;
+                throw new IllegalStateException("Connection reset");
+            }
+            importedMessageIds.add(messageId);
+            return new MailImportResponse("gmail-message-" + importedMessageIds.size(), null);
+        }
+    }
+
+    /**
+     * Fails once with an I/O error for one message. The mapper hashes a message directly after downloading it
+     * and handles both errors the same way, so this stands in for a failed download.
+     */
+    private static final class ReadFailingOnceMimeHashService extends MimeHashService {
+        private final String failingMessageId;
+        private boolean failed;
+
+        private ReadFailingOnceMimeHashService(String failingMessageId) {
+            this.failingMessageId = failingMessageId;
+        }
+
+        @Override
+        public String sha256Hex(byte[] raw) {
+            if (!failed && new String(raw, StandardCharsets.UTF_8).contains(failingMessageId)) {
+                failed = true;
+                throwUnchecked(new java.io.IOException("Simulated download failure"));
+            }
+            return super.sha256Hex(raw);
+        }
+
+        @SuppressWarnings("unchecked")
+        private static <T extends Throwable> void throwUnchecked(Throwable error) throws T {
+            throw (T) error;
         }
     }
 

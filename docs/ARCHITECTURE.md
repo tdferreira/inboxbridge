@@ -492,6 +492,23 @@ requests and transient destination failures still abort the source run without
 advancing the failed message's checkpoint, preserving normal retry behavior
 for configuration and provider failures.
 
+A source checkpoint is a mailbox position, while messages are imported by date.
+`SourceCheckpointProgress` therefore only advances it to the last message before
+the first unfinished one in the same folder. An interrupted run may download
+later messages again; deduplication keeps them from being imported twice.
+
+`MailSourceMessageMapper` never returns an empty or cut-off message as a normal
+one. It reconnects and downloads a message once more after a failure. A message
+that still fails stays in the batch as unreadable: it is not imported, its
+source original is not changed, the run reports `source_message_unreadable`, and
+later messages continue. After five attempts, at least four minutes apart and
+counted in memory only, the message is skipped with an explicit error. Attempts
+are not counted when the mailbox connection itself was lost.
+
+The scheduler also retries `IDLE` sources with a failed run or unreadable
+messages once their cooldown or poll interval has passed, because a healthy
+`IDLE` connection only reports new mail.
+
 ## Dedupe strategy
 
 Current dedupe uses two keys:
