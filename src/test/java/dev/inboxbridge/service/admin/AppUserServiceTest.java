@@ -268,6 +268,31 @@ class AppUserServiceTest {
         assertEquals("Admins cannot delete their own account.", error.getMessage());
     }
 
+    @Test
+    void deleteUserTellsOtherServicesThatTheMailboxesAreGone() {
+        AppUserService service = service();
+        AppUser actor = service.createUser(new CreateUserRequest("owner@example.com", "Secret#123", "ADMIN"));
+        AppUser user = service.createUser(new CreateUserRequest("alice@example.com", "Secret#123", "USER"));
+        dev.inboxbridge.persistence.UserEmailAccount mailbox = new dev.inboxbridge.persistence.UserEmailAccount();
+        mailbox.emailAccountId = "alice-source";
+        service.userEmailAccountRepository = org.mockito.Mockito.mock(UserEmailAccountRepository.class);
+        org.mockito.Mockito.when(service.userEmailAccountRepository.listByUserId(user.id)).thenReturn(List.of(mailbox));
+        service.sourceImapCheckpointRepository = org.mockito.Mockito.mock(dev.inboxbridge.persistence.SourceImapCheckpointRepository.class);
+        service.userMailDestinationConfigRepository = org.mockito.Mockito.mock(dev.inboxbridge.persistence.UserMailDestinationConfigRepository.class);
+        service.userGmailConfigRepository = org.mockito.Mockito.mock(UserGmailConfigRepository.class);
+        service.userPasskeyRepository = org.mockito.Mockito.mock(UserPasskeyRepository.class);
+        service.oAuthCredentialService = org.mockito.Mockito.mock(OAuthCredentialService.class);
+        service.userSessionService = org.mockito.Mockito.mock(UserSessionService.class);
+        @SuppressWarnings("unchecked")
+        jakarta.enterprise.event.Event<dev.inboxbridge.service.mail.SourceMailboxConfigurationChanged> changes =
+                org.mockito.Mockito.mock(jakarta.enterprise.event.Event.class);
+        service.sourceMailboxConfigurationChangedEvent = changes;
+
+        service.deleteUser(actor, user.id);
+
+        org.mockito.Mockito.verify(changes).fire(new dev.inboxbridge.service.mail.SourceMailboxConfigurationChanged("alice-source"));
+    }
+
     private AppUserService service() {
         return service(0);
     }

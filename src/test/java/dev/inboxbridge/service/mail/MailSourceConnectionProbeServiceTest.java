@@ -77,6 +77,15 @@ class MailSourceConnectionProbeServiceTest {
         assertTrue(result.message().contains("Server-side unread filtering is not supported for this protocol."));
     }
 
+    @Test
+    void pop3ProbeOnlyReportsSampleMessageThatCouldBeDownloaded() {
+        ProbeStoreState state = new ProbeStoreState();
+        state.folder("INBOX").setMessages(List.of(ProbeMessage.read("pop-message")));
+
+        assertTrue(service(state, true).testConnection(runtimePop3Account(false)).sampleMessageMaterialized());
+        assertFalse(service(state, false).testConnection(runtimePop3Account(false)).sampleMessageMaterialized());
+    }
+
     private static MailSourceConnectionProbeService service(ProbeStoreState state, boolean materializeMessages) {
         return new MailSourceConnectionProbeService(
                 new ProbeMailSessionFactory(state),

@@ -29,7 +29,6 @@ public class SourcePollingStateService {
 
     private static final Duration MAX_BACKOFF = Duration.ofHours(6);
     static final int MAX_READ_ATTEMPTS = 5;
-    static final Duration MIN_READ_ATTEMPT_SPACING = Duration.ofMinutes(4);
 
     private final Map<String, Map<String, ReadAttempts>> unreadableMessages = new ConcurrentHashMap<>();
 
@@ -258,18 +257,23 @@ public class SourcePollingStateService {
     }
 
     /**
-     * Counts a failed download of one message. Polls shortly after each other count once, so a brief server problem
+     * Remembers a failed download of one message. Polls shortly after each other count once, so a brief server problem
      * cannot use up all attempts. The count is kept in memory only: a restart gives the message new attempts.
      *
-     * @return true when the message failed too often and must be skipped
+     * @param attemptSpacing the minimum time between two counted attempts, or empty to retry without counting
+     * @return whether the message is retried, is skipped from now on, or was skipped before
      */
-    public boolean recordUnreadable(String sourceId, String messageKey, Instant now) {
-        return unreadableMessages.computeIfAbsent(sourceId, ignored -> new ConcurrentHashMap<>())
-                .merge(messageKey, new ReadAttempts(1, now), (known, first) ->
-                        now.isBefore(known.lastAttemptAt().plus(MIN_READ_ATTEMPT_SPACING))
-                                ? known
-                                : new ReadAttempts(known.count() + 1, now))
-                .count() >= MAX_READ_ATTEMPTS;
+    public UnreadableDecision recordUnreadable(String sourceId, String messageKey, Instant now, Optional<Duration> attemptSpacing) {
+        Map<String, ReadAttempts> messages = unreadableMessages.computeIfAbsent(sourceId, ignored -> new ConcurrentHashMap<>());
+        ReadAttempts known = messages.getOrDefault(messageKey, ReadAttempts.NONE);
+        if (known.count() >= MAX_READ_ATTEMPTS) {
+            return UnreadableDecision.ALREADY_SKIPPED;
+        }
+        ReadAttempts current = attemptSpacing.isPresent() && !now.isBefore(known.lastAttemptAt().plus(attemptSpacing.get()))
+                ? new ReadAttempts(known.count() + 1, now)
+                : known;
+        messages.put(messageKey, current);
+        return current.count() >= MAX_READ_ATTEMPTS ? UnreadableDecision.SKIP : UnreadableDecision.RETRY;
     }
 
     /** Forgets messages that were read, removed or passed since the previous poll. */
@@ -286,7 +290,15 @@ public class SourcePollingStateService {
                 .anyMatch(attempts -> attempts.count() < MAX_READ_ATTEMPTS);
     }
 
+    /** A changed mailbox gets new attempts, and a deleted one must not stay in memory. */
+    public void forgetUnreadable(String sourceId) {
+        unreadableMessages.remove(sourceId);
+    }
+
+    public enum UnreadableDecision { RETRY, SKIP, ALREADY_SKIPPED }
+
     private record ReadAttempts(int count, Instant lastAttemptAt) {
+        private static final ReadAttempts NONE = new ReadAttempts(0, Instant.EPOCH);
     }
 
     @Transactional

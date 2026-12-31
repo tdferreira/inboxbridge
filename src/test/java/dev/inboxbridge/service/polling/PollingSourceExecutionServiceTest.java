@@ -125,6 +125,121 @@ class PollingSourceExecutionServiceTest {
         assertEquals("uidl-3", pollingStateService.recordedPopCheckpoints.getLast());
     }
 
+    @Test
+    void executeReportsServerFailureWithCooldownWhenAFolderDeliversNothing() {
+        RecordingSourcePollingStateService states = new RecordingSourcePollingStateService();
+        states.giveUpUnreadable = true;
+        MessageReadFailure refused = new MessageReadFailure("refused", false);
+
+        PollingSourceExecutionService.SourceExecutionOutcome outcome = execute(states, runtimeImapAccount(), List.of(
+                imapMessage("Archive", 5, refused), imapMessage("Archive", 6, null),
+                imapMessage("INBOX", 7, refused), imapMessage("INBOX", 8, refused),
+                imapMessage("INBOX", 9, refused), imapMessage("INBOX", 10, refused)));
+
+        assertEquals(1, outcome.imported());
+        assertEquals(1, states.failureSourceIds.size());
+        assertTrue(states.successSourceIds.isEmpty());
+        assertTrue(outcome.error().message().contains("did not deliver 4 message(s)"));
+        assertTrue(outcome.error().message().contains("1 message was skipped"));
+        assertTrue(states.recordedImapCheckpoints.contains("Archive:6"));
+        assertEquals("INBOX:6", states.recordedImapCheckpoints.getLast(), "Waiting mail must stay in reach");
+    }
+
+    @Test
+    void executeKeepsNormalIntervalWhenAFewMessagesFail() {
+        RecordingSourcePollingStateService states = new RecordingSourcePollingStateService();
+        states.giveUpUnreadable = true;
+        MessageReadFailure refused = new MessageReadFailure("refused", false);
+
+        PollingSourceExecutionService.SourceExecutionOutcome outcome = execute(states, runtimeImapAccount(), List.of(
+                imapMessage("INBOX", 5, refused), imapMessage("INBOX", 6, refused)));
+
+        assertEquals("source_message_unreadable", outcome.error().code());
+        assertTrue(outcome.error().message().contains("2 messages could not be downloaded"));
+        assertEquals(1, states.successSourceIds.size());
+        assertEquals(List.of("INBOX:4"), states.recordedImapCheckpoints);
+    }
+
+    @Test
+    void executeReportsLostConnectionAndHoldsOnlyUsableCheckpoints() {
+        RecordingSourcePollingStateService states = new RecordingSourcePollingStateService();
+        MessageReadFailure lost = new MessageReadFailure("lost", true);
+        List<FetchedMessage> messages = List.of(
+                imapMessage("First", 1, lost), imapMessage("NoUid", null, lost), imapMessage("INBOX", 5, lost));
+
+        PollingSourceExecutionService.SourceExecutionOutcome outcome = execute(states, runtimeImapAccount(), messages);
+        assertTrue(outcome.error().message().contains("did not deliver 3 message(s)"));
+        assertEquals(List.of("INBOX:4"), states.recordedImapCheckpoints);
+
+        states.failImapCheckpoint = true;
+        assertEquals(outcome.error().message(), execute(states, runtimeImapAccount(), messages).error().message(),
+                "A checkpoint that cannot be stored must not hide the real error");
+    }
+
+    @Test
+    void executeCombinesSkippedAndRetriedMessagesInOneError() {
+        RecordingSourcePollingStateService states = new RecordingSourcePollingStateService() {
+            @Override
+            public UnreadableDecision recordUnreadable(String sourceId, String messageKey, Instant now, Optional<Duration> attemptSpacing) {
+                return messageKey.endsWith(":5") || messageKey.endsWith(":6") ? UnreadableDecision.SKIP : UnreadableDecision.RETRY;
+            }
+        };
+        MessageReadFailure refused = new MessageReadFailure("refused", false);
+
+        String error = execute(states, runtimeImapAccount(), List.of(
+                imapMessage("INBOX", 5, refused), imapMessage("INBOX", 6, refused),
+                imapMessage("INBOX", 7, refused), imapMessage("INBOX", 8, null))).error().message();
+
+        assertTrue(error.contains("2 messages were skipped"));
+        assertTrue(error.contains("1 message could not be downloaded"));
+    }
+
+    @Test
+    void executeReportsASkippedMessageOnlyOnce() {
+        RecordingSourcePollingStateService states = new RecordingSourcePollingStateService() {
+            @Override
+            public UnreadableDecision recordUnreadable(String sourceId, String messageKey, Instant now, Optional<Duration> attemptSpacing) {
+                return UnreadableDecision.ALREADY_SKIPPED;
+            }
+        };
+
+        PollingSourceExecutionService.SourceExecutionOutcome outcome = execute(states, runtimeImapAccount(), List.of(
+                imapMessage("INBOX", 5, new MessageReadFailure("refused", false))));
+
+        assertEquals(null, outcome.error());
+        assertEquals(1, states.successSourceIds.size());
+        assertEquals("INBOX:5", states.recordedImapCheckpoints.getLast());
+    }
+
+    private static PollingSourceExecutionService.SourceExecutionOutcome execute(
+            SourcePollingStateService states, RuntimeEmailAccount account, List<FetchedMessage> messages) {
+        RecordingMailSourceClient mailSourceClient = new RecordingMailSourceClient();
+        mailSourceClient.messages = messages;
+        return new PollingSourceExecutionService(
+                mailSourceClient,
+                new RecordingImportDeduplicationService(false),
+                new SingleMailDestinationServices(new RecordingDestinationService(true)),
+                new NoopSourcePollEventService(),
+                states,
+                null,
+                null,
+                null).execute(account, "scheduler", settings(), null, null, "AUTOMATIC");
+    }
+
+    private static RuntimeEmailAccount runtimeImapAccount() {
+        RuntimeEmailAccount pop = runtimePopAccount();
+        return new RuntimeEmailAccount(
+                pop.id(), pop.ownerKind(), pop.ownerUserId(), pop.ownerUsername(), pop.enabled(), InboxBridgeConfig.Protocol.IMAP,
+                pop.host(), 993, pop.tls(), pop.authMethod(), pop.oauthProvider(), pop.username(), pop.password(),
+                pop.oauthRefreshToken(), pop.folder(), pop.unreadOnly(), pop.fetchMode(), pop.customLabel(),
+                pop.postPollSettings(), pop.destination());
+    }
+
+    private static FetchedMessage imapMessage(String folder, Integer uid, MessageReadFailure failure) {
+        return new FetchedMessage("source-1", "source-1:" + folder + ":" + uid, Optional.empty(), Instant.parse("2026-04-07T10:00:00Z"),
+                Optional.of(folder), 7L, uid == null ? null : uid.longValue(), null, new byte[] {1}, failure);
+    }
+
     private static FetchedMessage popMessage(String uidl, MessageReadFailure failure) {
         return new FetchedMessage("source-pop", "source-pop:uidl:" + uidl, Optional.of("<" + uidl + "@example.com>"),
                 Instant.parse("2026-04-07T10:00:00Z"), Optional.empty(), null, null, uidl, uidl.getBytes(), failure);
@@ -533,15 +648,25 @@ class PollingSourceExecutionServiceTest {
         }
     }
 
-    private static final class RecordingSourcePollingStateService extends SourcePollingStateService {
+    private static class RecordingSourcePollingStateService extends SourcePollingStateService {
         private final List<String> successSourceIds = new java.util.ArrayList<>();
         private final List<String> failureSourceIds = new java.util.ArrayList<>();
         private final List<String> recordedPopCheckpoints = new java.util.ArrayList<>();
+        private final List<String> recordedImapCheckpoints = new java.util.ArrayList<>();
         private boolean giveUpUnreadable;
+        private boolean failImapCheckpoint;
 
         @Override
-        public boolean recordUnreadable(String sourceId, String messageKey, Instant now) {
-            return giveUpUnreadable;
+        public UnreadableDecision recordUnreadable(String sourceId, String messageKey, Instant now, Optional<Duration> attemptSpacing) {
+            return giveUpUnreadable && attemptSpacing.isPresent() ? UnreadableDecision.SKIP : UnreadableDecision.RETRY;
+        }
+
+        @Override
+        public void recordImapCheckpoint(String sourceId, String destinationKey, String folderName, Long uidValidity, Long lastSeenUid, Instant observedAt) {
+            if (failImapCheckpoint) {
+                throw new IllegalStateException("database unavailable");
+            }
+            recordedImapCheckpoints.add(folderName + ":" + lastSeenUid);
         }
 
         @Override

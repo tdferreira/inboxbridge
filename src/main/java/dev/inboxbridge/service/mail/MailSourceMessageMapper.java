@@ -20,6 +20,7 @@ import org.jboss.logging.Logger;
 
 import dev.inboxbridge.domain.FetchedMessage;
 import dev.inboxbridge.domain.MessageReadFailure;
+import dev.inboxbridge.service.polling.PollCancellationService;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.mail.FetchProfile;
@@ -42,6 +43,9 @@ public class MailSourceMessageMapper {
 
     @Inject
     MimeHashService mimeHashService;
+
+    @Inject
+    PollCancellationService pollCancellationService;
 
     /**
      * Downloads the messages. A message that cannot be downloaded completely stays in the result with a read
@@ -68,6 +72,7 @@ public class MailSourceMessageMapper {
         int failedMessages = 0;
         boolean reopened = false;
         boolean connectionLost = false;
+        boolean previousFailed = false;
         for (int index = 0; index < sorted.size(); index++) {
             Message message = sorted.get(index);
             MessageMetadata identity = metadata.get(index);
@@ -90,6 +95,10 @@ public class MailSourceMessageMapper {
                             raw = downloadCompletely(folder, current, identity);
                         } catch (MessagingException | IOException firstAttempt) {
                             LOG.debugf(firstAttempt, "Downloading message %s from source %s again", safeMessageNumber(message), sourceId);
+                            if (previousFailed) {
+                                // Two bad messages in a row point to the server: do not double its load.
+                                throw firstAttempt;
+                            }
                             if (folder != null && !folder.isOpen()) {
                                 reopened = true;
                                 connectionLost = !reopen(folder);
@@ -108,9 +117,11 @@ public class MailSourceMessageMapper {
                     }
                     String sha = mimeHashService().sha256Hex(raw);
                     fetchedMessages.add(fetchedMessage(sourceId, folderName, uidValidity, identity, sha, raw, null));
+                    previousFailed = false;
                     continue;
                 } catch (MessagingException | IOException e) {
                     failure = e;
+                    previousFailed = true;
                     LOG.warnf(e,
                             "Skipping message %s from source %s after materialization failure",
                             safeMessageNumber(message),
@@ -301,13 +312,13 @@ public class MailSourceMessageMapper {
 
     /**
      * Jakarta Mail treats a refused download as the end of the message, which leaves an empty or cut-off message.
-     * Reported sizes are not exact on every server, so a short message is confirmed by asking for the next byte.
+     * Reported sizes are not exact on every server, so any other length is confirmed by asking for the next byte.
      */
     private void requireComplete(IMAPFolder folder, long uid, int reportedSize, int length) throws MessagingException, IOException {
-        if (reportedSize == 0 || (length > 0 && length >= reportedSize && reportedSize > 0)) {
+        if (length > 0 && length == reportedSize) {
             return;
         }
-        boolean complete = length > 0 && (Boolean) folder.doCommand(protocol -> {
+        boolean complete = (length > 0 || reportedSize == 0) && (Boolean) folder.doCommand(protocol -> {
             Response[] responses = protocol.command("UID FETCH " + uid + " (BODY.PEEK[]<" + length + ".1>)", null);
             protocol.notifyResponseHandlers(responses);
             protocol.handleResult(responses[responses.length - 1]);
@@ -339,13 +350,21 @@ public class MailSourceMessageMapper {
     }
 
     private boolean reopen(Folder folder) {
+        if (pollStopped()) {
+            return false;
+        }
         try {
             folder.open(Folder.READ_ONLY);
-            return true;
+            return !pollStopped();
         } catch (MessagingException | IllegalStateException reopenFailure) {
             LOG.warn("Unable to reopen IMAP folder after a message materialization failure", reopenFailure);
             return false;
         }
+    }
+
+    /** A stopped poll closed the folder on purpose. */
+    private boolean pollStopped() {
+        return pollCancellationService != null && pollCancellationService.isCurrentPollCancelled();
     }
 
     /** Finds the same message again, or returns null when it no longer exists in the mailbox. */

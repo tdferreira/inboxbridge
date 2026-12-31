@@ -32,6 +32,7 @@ public final class MailSourceStandaloneFactory {
         MailSourceFolderService folderService = new MailSourceFolderService();
         MailSourceMessageMapper messageMapper = new MailSourceMessageMapper();
         messageMapper.mimeHashService = mimeHashService == null ? new MimeHashService() : mimeHashService;
+        messageMapper.pollCancellationService = pollCancellationService;
         MailSourceCheckpointSelector checkpointSelector = new MailSourceCheckpointSelector();
         MailSourcePostPollActionService postPollActionService = new MailSourcePostPollActionService(
                 mailSessionFactory,

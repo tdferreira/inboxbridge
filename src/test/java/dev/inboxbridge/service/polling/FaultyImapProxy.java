@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  */
 final class FaultyImapProxy implements AutoCloseable {
 
-    enum Fault { CLOSE_CONNECTION, REFUSE_DOWNLOAD, REPORT_LARGER_SIZES }
+    enum Fault { CLOSE_CONNECTION, REFUSE_DOWNLOAD, REPORT_LARGER_SIZES, REPORT_SMALLER_SIZES_AND_REFUSE }
 
     private final ServerSocket server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
     private final AtomicInteger remainingFaults;
@@ -26,6 +26,7 @@ final class FaultyImapProxy implements AutoCloseable {
     private final Pattern download;
 
     /**
+     * @param message the number of the disturbed message, 0 for every message, or -n for messages 1 to n (at most 9)
      * @param offset the fault hits the block of the message that starts at this byte
      * @param times how often the download fails
      * @param loginsToRefuse how many new connections are refused after a fault
@@ -34,8 +35,13 @@ final class FaultyImapProxy implements AutoCloseable {
         this.fault = fault;
         this.remainingFaults = new AtomicInteger(times);
         this.loginsToRefuse = loginsToRefuse;
-        this.download = Pattern.compile("FETCH " + message + " \\(BODY(\\.PEEK)?\\[\\]<" + offset + "\\.");
+        this.download = Pattern.compile("FETCH " + (message == 0 ? "\\d+" : message < 0 ? "[1-" + -message + "]" : message) + " \\(BODY(\\.PEEK)?\\[\\]<" + offset + "\\.");
         Thread.startVirtualThread(() -> accept(targetPort));
+    }
+
+    /** The mail server works normally again. */
+    void recover() {
+        remainingFaults.set(0);
     }
 
     int port() {
@@ -67,6 +73,9 @@ final class FaultyImapProxy implements AutoCloseable {
             int length;
             while ((length = upstream.getInputStream().read(buffer)) > 0) {
                 String answer = new String(buffer, 0, length, StandardCharsets.ISO_8859_1);
+                if (fault == Fault.REPORT_SMALLER_SIZES_AND_REFUSE) {
+                    answer = answer.replaceAll("RFC822\\.SIZE \\d+", "RFC822.SIZE 100");
+                }
                 if (fault == Fault.REPORT_LARGER_SIZES) {
                     answer = answer.replaceAll("RFC822\\.SIZE \\d+", "RFC822.SIZE 99999");
                 }

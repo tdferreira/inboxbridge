@@ -25,10 +25,12 @@ import dev.inboxbridge.persistence.UserPollingSettingRepository;
 import dev.inboxbridge.persistence.UserUiPreferenceRepository;
 import dev.inboxbridge.service.auth.PasswordHashService;
 import dev.inboxbridge.service.auth.UserSessionService;
+import dev.inboxbridge.service.mail.SourceMailboxConfigurationChanged;
 import dev.inboxbridge.service.oauth.OAuthCredentialService;
 import dev.inboxbridge.service.user.UserMailDestinationConfigService;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -88,6 +90,9 @@ public class AppUserService {
 
     @Inject
     UserMailDestinationConfigService userMailDestinationConfigService;
+
+    @Inject
+    Event<SourceMailboxConfigurationChanged> sourceMailboxConfigurationChangedEvent;
 
     void onStartup(@Observes StartupEvent event) {
         ensureBootstrapAdmin();
@@ -383,6 +388,7 @@ public class AppUserService {
             sourcePollingStateRepository.deleteBySourceIds(emailAccountIds);
             sourceImapCheckpointRepository.deleteBySourceIds(emailAccountIds);
             sourcePollEventRepository.deleteBySourceIds(emailAccountIds);
+            emailAccountIds.forEach(sourceId -> sourceMailboxConfigurationChangedEvent.fire(new SourceMailboxConfigurationChanged(sourceId)));
             importedMessageRepository.deleteBySourceAccountIds(emailAccountIds);
             oAuthCredentialService.deleteMicrosoftCredentials(emailAccountIds);
             oAuthCredentialService.deleteGoogleCredentials(emailAccountIds.stream().map(emailAccountId -> "source-google:" + emailAccountId).toList());

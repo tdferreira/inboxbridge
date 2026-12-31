@@ -566,6 +566,105 @@ class PollingServiceGreenMailIntegrationTest {
     }
 
     @Test
+    void outageOfAllDownloadsNeverSkipsWaitingMail() throws Exception {
+        for (FaultyImapProxy.Fault fault : List.of(FaultyImapProxy.Fault.CLOSE_CONNECTION, FaultyImapProxy.Fault.REFUSE_DOWNLOAD)) {
+            for (int waiting : new int[] {3, 5}) {
+                sourceMail.purgeEmailFromAllMailboxes();
+                destinationMail.purgeEmailFromAllMailboxes();
+                appendNumberedMessages(waiting, 300);
+                try (FaultyImapProxy proxy = new FaultyImapProxy(sourceMail.getImap().getPort(), fault, 0, 0, Integer.MAX_VALUE, 0)) {
+                    LaterEveryPollStateService states = new LaterEveryPollStateService();
+                    PollingService service = pollService(
+                            List.of(proxiedAccount(proxy, SourceFetchMode.POLLING, SourcePostPollAction.NONE)),
+                            new RecordingImportedMessageRepository(), states);
+
+                    for (int poll = 0; poll < 6; poll++) {
+                        states.minutesLater += 5;
+                        PollRunResult result = service.runPoll("greenmail-integration:outage");
+                        assertEquals(0, result.getImported());
+                        assertEquals(1, result.getErrorDetails().size(), "An outage must be visible");
+                    }
+                    assertEquals(waiting > 3 ? 6 : 0, states.failures, "Only many failures get a longer cooldown");
+
+                    proxy.recover();
+                    assertTrue(service.runPoll("greenmail-integration:recovered").getErrorDetails().isEmpty());
+                    assertEquals(numberedSubjects(waiting), importedSubjects(), fault + " with " + waiting + " messages");
+                }
+            }
+        }
+    }
+
+    @Test
+    void partialOutageDoesNotSkipAGroupOfWaitingMail() throws Exception {
+        appendNumberedMessages(9, 300);
+        try (FaultyImapProxy proxy = new FaultyImapProxy(sourceMail.getImap().getPort(), FaultyImapProxy.Fault.REFUSE_DOWNLOAD, -8, 0, Integer.MAX_VALUE, 0)) {
+            LaterEveryPollStateService states = new LaterEveryPollStateService();
+            PollingService service = pollService(
+                    List.of(proxiedAccount(proxy, SourceFetchMode.POLLING, SourcePostPollAction.NONE)),
+                    new RecordingImportedMessageRepository(), states);
+            for (int poll = 0; poll < 12; poll++) {
+                states.minutesLater += 60;
+                assertTrue(service.runPoll("greenmail-integration:partial-outage").getErrorDetails().getFirst().message()
+                        .contains("8 messages could not be downloaded"));
+            }
+
+            proxy.recover();
+            assertTrue(service.runPoll("greenmail-integration:partial-outage:recovered").getErrorDetails().isEmpty());
+            assertEquals(numberedSubjects(9), importedSubjects().stream().sorted().toList());
+        }
+    }
+
+    @Test
+    void messageThatNeverDownloadsIsSkippedAndReportedOnceWhileOthersContinue() throws Exception {
+        appendNumberedMessages(3, 300);
+        try (FaultyImapProxy proxy = new FaultyImapProxy(sourceMail.getImap().getPort(), FaultyImapProxy.Fault.REFUSE_DOWNLOAD, 1, 0, Integer.MAX_VALUE, 0)) {
+            LaterEveryPollStateService states = new LaterEveryPollStateService();
+            PollingService service = pollService(
+                    List.of(proxiedAccount(proxy, SourceFetchMode.POLLING, SourcePostPollAction.DELETE)),
+                    new RecordingImportedMessageRepository(), states);
+            assertEquals(2, service.runPoll("greenmail-integration:unreadable:first").getImported());
+
+            // Without other mail there is no proof that the server works, so the message keeps its attempts.
+            for (int poll = 0; poll < 8; poll++) {
+                states.minutesLater += 5;
+                assertTrue(service.runPoll("greenmail-integration:unreadable:alone").getErrorDetails().getFirst().message().contains("will be retried"));
+            }
+            for (int number = 4; number <= 7; number++) {
+                states.minutesLater += 5;
+                appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "message-" + number, "New mail",
+                        "<numbered-" + number + "@example.com>", Instant.parse("2026-04-07T10:00:00Z").plusSeconds(number));
+                PollRunResult result = service.runPoll("greenmail-integration:unreadable:new-mail");
+                assertEquals(1, result.getImported(), "One bad message must not hold up new mail");
+                assertTrue(result.getErrorDetails().getFirst().message().contains(number < 7 ? "will be retried" : "was skipped"));
+            }
+            PollRunResult quiet = service.runPoll("greenmail-integration:unreadable:skipped");
+            assertTrue(quiet.getErrorDetails().isEmpty(), "A skipped message is reported once");
+            assertEquals(0, quiet.getFetched());
+            assertEquals(List.of("message-1"), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
+            assertEquals(0, states.failures);
+        }
+    }
+
+    @Test
+    void partialMessageIsNotImportedWhenServerReportsTooSmallSize() throws Exception {
+        appendNumberedMessages(1, 50_000);
+        try (FaultyImapProxy proxy = new FaultyImapProxy(
+                sourceMail.getImap().getPort(), FaultyImapProxy.Fault.REPORT_SMALLER_SIZES_AND_REFUSE, 0, 16_384, Integer.MAX_VALUE, 0)) {
+            PollingService service = checkpointingPollService(proxiedAccount(proxy, SourceFetchMode.POLLING, SourcePostPollAction.DELETE));
+
+            assertEquals(1, service.runPoll("greenmail-integration:small-size:first").getErrorDetails().size());
+            assertEquals(numberedSubjects(1), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
+
+            proxy.recover();
+            assertTrue(service.runPoll("greenmail-integration:small-size:second").getErrorDetails().isEmpty());
+            assertTrue(textContent(new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(
+                    readRawMessage(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD, DESTINATION_FOLDER, "message-1"))))
+                    .contains("end of message 1"), "The message must be complete");
+            assertEquals(List.of(), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
+        }
+    }
+
+    @Test
     void refusedDownloadNeverImportsAnEmptyMessage() throws Exception {
         appendNumberedMessages(1, 300);
         try (FaultyImapProxy proxy = new FaultyImapProxy(sourceMail.getImap().getPort(), FaultyImapProxy.Fault.REFUSE_DOWNLOAD, 1, 0, 2, 0)) {
@@ -2386,7 +2485,24 @@ class PollingServiceGreenMailIntegrationTest {
         }
     }
 
-    private static final class InMemoryReadyCheckpointSourcePollingStateService extends SourcePollingStateService {
+    /** Moves the clock of the attempts, so a test does not have to wait between polls. */
+    private static final class LaterEveryPollStateService extends InMemoryReadyCheckpointSourcePollingStateService {
+        private long minutesLater;
+        private int failures;
+
+        @Override
+        public UnreadableDecision recordUnreadable(String sourceId, String messageKey, Instant now, Optional<Duration> attemptSpacing) {
+            return super.recordUnreadable(sourceId, messageKey, now.plusSeconds(minutesLater * 60), attemptSpacing);
+        }
+
+        @Override
+        public CooldownDecision recordFailure(String sourceId, Instant finishedAt, String failureReason) {
+            failures++;
+            return null;
+        }
+    }
+
+    private static class InMemoryReadyCheckpointSourcePollingStateService extends SourcePollingStateService {
         private InMemoryReadyCheckpointSourcePollingStateService() {
             super(
                     new InMemorySourcePollingStateRepository(),

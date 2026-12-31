@@ -20,9 +20,13 @@ import dev.inboxbridge.persistence.SourceImapCheckpoint;
 import dev.inboxbridge.persistence.SourceImapCheckpointRepository;
 import dev.inboxbridge.persistence.SourcePollingState;
 import dev.inboxbridge.persistence.SourcePollingStateRepository;
+import dev.inboxbridge.service.mail.SourceMailboxConfigurationChanged;
+import dev.inboxbridge.service.polling.SourcePollingStateService.UnreadableDecision;
 import jakarta.transaction.Transactional;
 
 class SourcePollingStateServiceTest {
+
+    private static final Optional<Duration> SPACING = Optional.of(Duration.ofMinutes(4));
 
     @Test
     void eligibilityStartsReadyWhenNoPriorStateExists() {
@@ -57,22 +61,53 @@ class SourcePollingStateServiceTest {
         Instant start = Instant.parse("2026-03-26T12:00:00Z");
 
         for (int poll = 0; poll < 20; poll++) {
-            assertFalse(service.recordUnreadable("fetcher-1", "message-1", start.plusSeconds(poll)),
+            assertEquals(UnreadableDecision.RETRY, service.recordUnreadable("fetcher-1", "message-1", start.plusSeconds(poll), SPACING),
                     "Polls shortly after each other count as one attempt");
         }
         for (int attempt = 1; attempt < 4; attempt++) {
-            assertFalse(service.recordUnreadable("fetcher-1", "message-1", start.plus(Duration.ofMinutes(5L * attempt))));
+            assertEquals(UnreadableDecision.RETRY, service.recordUnreadable("fetcher-1", "message-1", start.plus(Duration.ofMinutes(5L * attempt)), SPACING));
         }
         assertTrue(service.hasUnreadableToRetry("fetcher-1"));
 
-        assertTrue(service.recordUnreadable("fetcher-1", "message-1", start.plus(Duration.ofMinutes(20))));
+        assertEquals(UnreadableDecision.SKIP, service.recordUnreadable("fetcher-1", "message-1", start.plus(Duration.ofMinutes(20)), SPACING));
+        assertFalse(service.hasUnreadableToRetry("fetcher-1"));
+    }
+
+    @Test
+    void failuresCausedByTheServerAreRetriedWithoutCounting() {
+        SourcePollingStateService service = service();
+        Instant start = Instant.parse("2026-03-26T12:00:00Z");
+
+        for (int poll = 0; poll < 20; poll++) {
+            assertEquals(UnreadableDecision.RETRY, service.recordUnreadable("fetcher-1", "message-1", start.plus(Duration.ofMinutes(5L * poll)), Optional.empty()));
+        }
+        assertTrue(service.hasUnreadableToRetry("fetcher-1"));
+        for (int attempt = 0; attempt < 4; attempt++) {
+            assertEquals(UnreadableDecision.RETRY, service.recordUnreadable("fetcher-1", "message-1", start.plus(Duration.ofHours(3 + attempt)), SPACING));
+        }
+        assertEquals(UnreadableDecision.SKIP, service.recordUnreadable("fetcher-1", "message-1", start.plus(Duration.ofHours(9)), SPACING));
+        assertEquals(UnreadableDecision.ALREADY_SKIPPED, service.recordUnreadable("fetcher-1", "message-1", start.plus(Duration.ofHours(10)), Optional.empty()),
+                "A message that was given up stays given up");
+    }
+
+    @Test
+    void changedOrDeletedMailboxForgetsItsUnreadableMessages() {
+        SourcePollingStateService service = service();
+        service.recordUnreadable("fetcher-1", "message-1", Instant.now(), SPACING);
+
+        UnreadableMessageCleanup cleanup = new UnreadableMessageCleanup(service);
+        cleanup.onMailboxChanged(new SourceMailboxConfigurationChanged(null));
+        cleanup.onMailboxChanged(new SourceMailboxConfigurationChanged("fetcher-2"));
+        assertTrue(service.hasUnreadableToRetry("fetcher-1"));
+
+        cleanup.onMailboxChanged(new SourceMailboxConfigurationChanged("fetcher-1"));
         assertFalse(service.hasUnreadableToRetry("fetcher-1"));
     }
 
     @Test
     void unreadableMessageIsForgottenOnceItIsNoLongerReported() {
         SourcePollingStateService service = service();
-        service.recordUnreadable("fetcher-1", "message-1", Instant.parse("2026-03-26T12:00:00Z"));
+        service.recordUnreadable("fetcher-1", "message-1", Instant.parse("2026-03-26T12:00:00Z"), SPACING);
 
         service.retainUnreadable("fetcher-1", List.of("message-1"));
         assertTrue(service.hasUnreadableToRetry("fetcher-1"));

@@ -501,9 +501,20 @@ later messages again; deduplication keeps them from being imported twice.
 one. It reconnects and downloads a message once more after a failure. A message
 that still fails stays in the batch as unreadable: it is not imported, its
 source original is not changed, the run reports `source_message_unreadable`, and
-later messages continue. After five attempts, at least four minutes apart and
-counted in memory only, the message is skipped with an explicit error. Attempts
-are not counted when the mailbox connection itself was lost.
+later messages continue. After five attempts, counted in memory only, the message
+is skipped and that is reported once.
+
+`SourceReadFailures` decides whether a failed download counts as an attempt:
+
+- up to three failures in a folder that delivered other messages count at most
+  once per four minutes
+- more than three failures in such a folder can be a partial server outage, so
+  they count at most once per six hours; giving up then takes at least a day
+- failures in a folder that delivered nothing do not count; up to three are
+  retried at the normal poll interval, more are recorded as a source failure
+  with the usual cooldown
+
+A lost connection never counts and is always a source failure.
 
 The scheduler also retries `IDLE` sources with a failed run or unreadable
 messages once their cooldown or poll interval has passed, because a healthy
@@ -554,7 +565,7 @@ The scheduler checks that state on every run so one blocked or throttled mailbox
 
 Scheduler-triggered runs now also filter out sources whose current eligibility says `INTERVAL`, `COOLDOWN`, or `DISABLED` before creating any live run state, so the user-facing live coordinator only tracks real runnable work instead of every scheduler tick.
 
-Scheduler-triggered runs include `IDLE` sources only when their acknowledgement-based safety deadline expires. Setting `MAIL_IDLE_SAFETY_POLLING_ENABLED=false` restores notification-only IDLE with the existing disconnected-watcher fallback. When a source mailbox is saved or deleted, an after-commit event also forces the watcher registry to refresh immediately so newly switched `IDLE` sources do not wait for the normal periodic rescan. On backend startup the watcher registry is refreshed immediately as well, so eligible `IDLE` sources reconnect within the normal Quarkus boot path instead of waiting for the 30-second sweep.
+Scheduler-triggered runs include `IDLE` sources when their acknowledgement-based safety deadline expires, or to retry mail that a previous run could not import. Setting `MAIL_IDLE_SAFETY_POLLING_ENABLED=false` restores notification-only IDLE with the existing disconnected-watcher fallback. When a source mailbox is saved or deleted, an after-commit event also forces the watcher registry to refresh immediately so newly switched `IDLE` sources do not wait for the normal periodic rescan. On backend startup the watcher registry is refreshed immediately as well, so eligible `IDLE` sources reconnect within the normal Quarkus boot path instead of waiting for the 30-second sweep.
 
 Realtime `idle-source` activations now also get priority over scheduler contention. If a scheduler batch is already running, InboxBridge can start a single-source `idle-source` run alongside that scheduler batch for the newly activated IMAP source instead of repeatedly re-queueing it until the whole batch finishes. Other busy states still return `poll_busy`, so manual/source-scoped runs keep the existing safety guardrails.
 

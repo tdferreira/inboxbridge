@@ -14,6 +14,7 @@ import dev.inboxbridge.dto.PollRunError;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -158,6 +159,7 @@ public class PollingSourceExecutionService {
                     messages, emailAccount.protocol() == InboxBridgeConfig.Protocol.IMAP);
             progress = checkpointProgress;
             retainUnreadable(emailAccount, messages);
+            SourceReadFailures readFailures = new SourceReadFailures(messages);
             long totalBytes = totalBytes(messages);
             long processedBytes = 0L;
             publishLiveProgress(liveRunId, emailAccount.id(), messages.size(), totalBytes, processedBytes, fetched, imported, duplicates);
@@ -169,17 +171,24 @@ public class PollingSourceExecutionService {
                 if (!message.readable()) {
                     if (message.readFailure().connectionLost()) {
                         connectionLostCount++;
-                    } else if (recordUnreadable(emailAccount, message)) {
+                        continue;
+                    }
+                    SourcePollingStateService.UnreadableDecision decision =
+                            recordUnreadable(emailAccount, message, readFailures.attemptSpacing(message));
+                    if (decision == SourcePollingStateService.UnreadableDecision.RETRY) {
+                        unreadableCount++;
+                        continue;
+                    }
+                    // IMAP returns the last message on every poll, so a skipped one can come back; report it once.
+                    if (decision == SourcePollingStateService.UnreadableDecision.SKIP) {
                         abandonedCount++;
                         LOG.warnf(
                                 "Giving up on source message %s from %s: %s; the original stays in the source mailbox",
                                 message.sourceMessageKey(),
                                 emailAccount.id(),
                                 message.readFailure().reason());
-                        checkpointProgress.finish(message).ifPresent(safe -> recordSourceCheckpoint(emailAccount, safe));
-                    } else {
-                        unreadableCount++;
                     }
+                    checkpointProgress.finish(message).ifPresent(safe -> recordSourceCheckpoint(emailAccount, safe));
                     continue;
                 }
                 fetched++;
@@ -239,9 +248,10 @@ public class PollingSourceExecutionService {
                     releaseThrottle(destinationLease);
                 }
             }
-            if (!stoppedByUser && connectionLostCount > 0) {
-                throw new IllegalStateException("I/O error: the connection to the mail server was lost while downloading mail; "
-                        + connectionLostCount + " message(s) will be retried");
+            if (!stoppedByUser && (connectionLostCount > 0 || readFailures.serverFailing())) {
+                throw new IllegalStateException("I/O error: the mail server did not deliver "
+                        + (connectionLostCount + unreadableCount) + " message(s), they will be retried"
+                        + (abandonedCount > 0 ? ". " + unreadableMessage(emailAccount.id(), 0, abandonedCount) : ""));
             }
             if (!stoppedByUser) {
                 completedBatch = true;
@@ -383,9 +393,12 @@ public class PollingSourceExecutionService {
         }
     }
 
-    private boolean recordUnreadable(RuntimeEmailAccount emailAccount, FetchedMessage message) {
-        return sourcePollingStateService != null
-                && sourcePollingStateService.recordUnreadable(emailAccount.id(), message.sourceMessageKey(), Instant.now());
+    private SourcePollingStateService.UnreadableDecision recordUnreadable(
+            RuntimeEmailAccount emailAccount, FetchedMessage message, Optional<Duration> attemptSpacing) {
+        return sourcePollingStateService == null
+                ? SourcePollingStateService.UnreadableDecision.RETRY
+                : sourcePollingStateService.recordUnreadable(
+                        emailAccount.id(), message.sourceMessageKey(), Instant.now(), attemptSpacing);
     }
 
     private String unreadableMessage(String sourceId, int unreadableCount, int abandonedCount) {
