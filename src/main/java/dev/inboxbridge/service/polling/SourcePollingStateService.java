@@ -269,7 +269,8 @@ public class SourcePollingStateService {
         repository.persist(state);
     }
 
-    private Duration backoffFor(MailFailureClassifier.Classification classification, int consecutiveFailures) {
+    /** The growing pause after repeated failures, shared with the IDLE watchers. */
+    public static Duration backoffFor(MailFailureClassifier.Classification classification, int consecutiveFailures) {
         Duration result = classification.baseBackoff();
         int multiplierSteps = Math.max(0, Math.min(4, consecutiveFailures - 1));
         for (int i = 0; i < multiplierSteps; i++) {

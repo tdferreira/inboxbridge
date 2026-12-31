@@ -836,6 +836,11 @@ shared per-source execution guard still apply. If the new policy is explicitly
 disabled, the legacy detected-disconnection fallback retains its two-minute
 threshold and ordinary polling interval.
 
+After a refused login, the watcher tries again after one minute, then after 30
+minutes, and then doubles the pause up to six hours, so the provider does not
+block the account. After a password change at the provider, save the new password
+in InboxBridge: the watcher then connects at once.
+
 Notifications trigger `idle-source` imports. Startup/reconnection queues a catch-up
 with trigger `idle-catchup`, counted separately. Successful renewals only update
 health diagnostics. Historical `idle-source` events from older versions cannot

@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -21,6 +22,7 @@ import dev.inboxbridge.dto.PollRunResult;
 import dev.inboxbridge.service.oauth.GoogleOAuthService;
 import dev.inboxbridge.service.oauth.MicrosoftOAuthService;
 import dev.inboxbridge.service.polling.PollingService;
+import dev.inboxbridge.service.polling.SourcePollingStateService;
 import dev.inboxbridge.service.user.RuntimeEmailAccountService;
 import io.quarkus.runtime.StartupEvent;
 import io.quarkus.scheduler.Scheduled;
@@ -29,6 +31,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.event.TransactionPhase;
 import jakarta.inject.Inject;
+import jakarta.mail.AuthenticationFailedException;
 import jakarta.mail.Folder;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
@@ -75,6 +78,30 @@ public class ImapIdleWatchService {
     @Inject
     @ConfigProperty(name = "inboxbridge.mail.idle-renewal-timeout", defaultValue = "PT20S")
     Duration idleRenewalTimeout = Duration.ofSeconds(20);
+
+    /**
+     * The pause after a refused login, or empty when the connection failed for another reason. The first refusal can
+     * be a hiccup and gets one quick retry; after that the watcher waits as long as a normal poll would.
+     */
+    static Optional<Duration> pauseAfterRefusal(Throwable error, int refusals) {
+        // The outer message contains the source ID, which must not influence the classification.
+        Throwable cause = error.getCause() == null ? error : error.getCause();
+        MailFailureClassifier.Classification failure = MailFailureClassifier.classify(cause);
+        return switch (failure.category()) {
+            case RATE_LIMIT -> Optional.of(SourcePollingStateService.backoffFor(failure, refusals));
+            case AUTHENTICATION, AUTHORIZATION -> Optional.of(refusedLoginPause(refusals));
+            // Servers word a refusal differently; UNAVAILABLE means that their login system is down (RFC 5530).
+            case UNKNOWN -> cause instanceof AuthenticationFailedException && !failure.normalizedMessage().contains("[unavailable]")
+                    ? Optional.of(refusedLoginPause(refusals))
+                    : Optional.empty();
+            default -> Optional.empty();
+        };
+    }
+
+    private static Duration refusedLoginPause(int refusals) {
+        return refusals <= 1 ? MAX_RECONNECT_DELAY
+                : SourcePollingStateService.backoffFor(MailFailureClassifier.classify("authenticationfailed"), refusals - 1);
+    }
 
     private final Map<String, IdleWatchHandle> handles = new ConcurrentHashMap<>();
     // True means a real mailbox notification; it takes priority over connection catch-up.
@@ -227,6 +254,7 @@ public class ImapIdleWatchService {
         private volatile Store store;
         private volatile Folder folder;
         private volatile int lastKnownMessageCount = -1;
+        private int refusals;
 
         private IdleWatchHandle(RuntimeEmailAccount source, String watchedFolderName, Duration renewalInterval) {
             this.renewalInterval = renewalInterval;
@@ -280,6 +308,13 @@ public class ImapIdleWatchService {
                         return;
                     }
                     Thread.interrupted();
+                    Optional<Duration> pause = pauseAfterRefusal(error, refusals + 1);
+                    if (pause.isPresent()) {
+                        refusals++;
+                        LOG.warnf(error, "The mail server refused the IMAP IDLE login for %s; trying again in %s", source.id(), pause.get());
+                        sleep(pause.get());
+                        continue;
+                    }
                     LOG.warnf(error, "IMAP IDLE watcher for %s disconnected; retrying soon", source.id());
                     sleep(delay);
                     delay = delay.multipliedBy(2);
@@ -297,6 +332,7 @@ public class ImapIdleWatchService {
                 Session session = mailSessionFactory().idleImapSession(source);
                 store = session.getStore(mailSessionFactory().imapStoreProtocol(source.tls()));
                 connectStore(store, source);
+                refusals = 0;
                 folder = store.getFolder(folderName);
                 if (folder == null || !folder.exists()) {
                     throw new IllegalStateException("The mailbox path " + folderName + " does not exist on " + source.host() + ".");
@@ -468,7 +504,8 @@ public class ImapIdleWatchService {
         }
     }
 
-    private void sleep(Duration duration) {
+    /** Test seam, so tests do not wait for real pauses. */
+    void sleep(Duration duration) {
         try {
             Thread.sleep(Math.max(1L, duration.toMillis()));
         } catch (InterruptedException interrupted) {
