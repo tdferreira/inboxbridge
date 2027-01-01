@@ -4,7 +4,7 @@ COPY pom.xml ./
 COPY src ./src
 RUN mvn -q -DskipTests package
 
-FROM eclipse-temurin:25.0.5.1_2-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb
+FROM eclipse-temurin:26.0.2.1_1-jre-noble@sha256:adfd44c114916dc79fa9a24087fbac34252096edb9892d1c2d9d82db3f8947b3
 # Apply Ubuntu security fixes published since the pinned Temurin build.
 RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade login passwd \
     && rm -rf /var/lib/apt/lists/*
