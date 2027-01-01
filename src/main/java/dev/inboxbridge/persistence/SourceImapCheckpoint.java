@@ -47,6 +47,10 @@ public class SourceImapCheckpoint extends PanacheEntityBase {
     @Column(name = "last_seen_uid", nullable = false)
     public Long lastSeenUid;
 
+    // A non-null scope schedules the next bounded page, even without a new IDLE event.
+    @Column(name = "continuation_scope", length = 128)
+    public String continuationScope;
+
     @Column(name = "updated_at", nullable = false)
     public Instant updatedAt;
 }

@@ -29,6 +29,9 @@ import jakarta.mail.UIDFolder;
 @ApplicationScoped
 public class MailSourceFetchService {
 
+    @Inject
+    dev.inboxbridge.service.polling.MailRecoveryService recovery;
+
     private final MailSessionFactory mailSessionFactory;
     private final MailSourceConnectionService mailSourceConnectionService;
     private final MailSourceCheckpointSelector mailSourceCheckpointSelector;
@@ -75,7 +78,7 @@ public class MailSourceFetchService {
             registerStore(store);
             mailSourceConnectionService.connectStore(store, source);
             return fetchImapMessages(
-                    source.id(),
+                    null, source.id(),
                     null,
                     SourceMailboxFolders.forSource(source.protocol(), source.folder()),
                     source.unreadOnly(),
@@ -97,7 +100,7 @@ public class MailSourceFetchService {
             registerStore(store);
             mailSourceConnectionService.connectStore(store, bridge);
             return fetchImapMessages(
-                    bridge.id(),
+                    bridge, bridge.id(),
                     destinationKeyFor(bridge),
                     bridge.sourceFolders(),
                     bridge.unreadOnly(),
@@ -111,13 +114,14 @@ public class MailSourceFetchService {
     }
 
     private List<FetchedMessage> fetchImapMessages(
-            String sourceId,
+            RuntimeEmailAccount account, String sourceId,
             String destinationKey,
             List<String> folderNames,
             boolean unreadOnly,
             int fetchWindow,
             Store store) throws MessagingException {
         List<FetchedMessage> fetchedMessages = new ArrayList<>();
+        int budget = MailSourceMessageMapper.MAX_BATCH_BYTES;
         for (String folderName : folderNames) {
             Folder folder = null;
             try {
@@ -135,7 +139,12 @@ public class MailSourceFetchService {
                         fetchWindow,
                         folder);
                 prefetchMessageMetadata(folder, candidateMessages);
-                fetchedMessages.addAll(mailSourceMessageMapper.toFetchedMessages(sourceId, folder, candidateMessages));
+                if (recovery != null && account != null && destinationKey != null) {
+                    candidateMessages = reserve(account, folder, candidateMessages, fetchWindow);
+                }
+                List<FetchedMessage> batch = mailSourceMessageMapper.toFetchedMessages(sourceId, folder, candidateMessages, budget);
+                fetchedMessages.addAll(batch);
+                for (FetchedMessage item : batch) budget -= item.rawMessage().length;
             } finally {
                 closeQuietly(folder);
             }
@@ -187,6 +196,9 @@ public class MailSourceFetchService {
                             : sourcePollingStateService.popCheckpoint(bridge.id(), destinationKeyFor(bridge)),
                     fetchWindow,
                     folder);
+            if (recovery != null && bridge.destination() != null) {
+                candidateMessages = reserve(bridge, folder, candidateMessages, fetchWindow);
+            }
             return mailSourceMessageMapper.toFetchedMessages(bridge.id(), candidateMessages);
         } catch (MessagingException e) {
             throw new IllegalStateException("Failed to fetch POP3 mail for source " + bridge.id(), e);
@@ -194,6 +206,56 @@ public class MailSourceFetchService {
             closeQuietly(folder);
             closeQuietly(store);
         }
+    }
+
+    private Message[] reserve(RuntimeEmailAccount source, Folder folder, Message[] fresh, int limit)
+            throws MessagingException {
+        UIDFolder imap = folder instanceof UIDFolder ids ? ids : null;
+        var pop = folder instanceof org.eclipse.angus.mail.pop3.POP3Folder p ? p : null;
+        long generation = imap == null ? 0 : imap.getUIDValidity();
+        if (imap != null && generation <= 0) throw new MessagingException("Missing UIDVALIDITY");
+        var candidates = new java.util.LinkedHashMap<String, Message>();
+        for (Message message : fresh) {
+            String key;
+            if (imap != null) {
+                long uid = imap.getUID(message);
+                if (uid <= 0) throw new MessagingException("Missing UID");
+                key = Long.toString(uid);
+            } else {
+                if (pop == null) throw new MessagingException("Missing UIDL support");
+                key = pop.getUID(message);
+            }
+            if (key == null || key.isBlank() || candidates.put(key, message) != null) {
+                throw new MessagingException("Ambiguous mailbox identity");
+            }
+        }
+        boolean more = imap != null && fresh.length > 0
+                && fresh[fresh.length - 1].getMessageNumber() < folder.getMessageCount();
+        List<String> selected = recovery.reserve(source, folder.getFullName(), generation,
+                List.copyOf(candidates.keySet()), Math.max(1, limit), java.time.Instant.now(), more);
+        if (pop != null && !candidates.keySet().containsAll(selected)) {
+            var missing = new java.util.HashSet<>(selected);
+            missing.removeAll(candidates.keySet());
+            for (int i = 1; i <= pop.getMessageCount(); i++) {
+                Message message = pop.getMessage(i);
+                String uidl = pop.getUID(message);
+                if (missing.contains(uidl) && candidates.put(uidl, message) != null) {
+                    throw new MessagingException("Ambiguous UIDL");
+                }
+            }
+        }
+        List<Message> batch = new ArrayList<>();
+        for (String key : selected) {
+            Message message = candidates.get(key);
+            if (message == null && imap != null) {
+                message = imap.getMessageByUID(Long.parseLong(key));
+                if (message != null && imap.getUID(message) != Long.parseLong(key)) {
+                    throw new MessagingException("Unexpected UID");
+                }
+            }
+            if (message != null) batch.add(message);
+        }
+        return batch.toArray(Message[]::new);
     }
 
     private String destinationKeyFor(RuntimeEmailAccount bridge) {
@@ -252,13 +314,15 @@ public class MailSourceFetchService {
 
     private void requireSupportedAuth(InboxBridgeConfig.Source source) {
         if (source.authMethod() == InboxBridgeConfig.AuthMethod.OAUTH2) {
-            throw new IllegalStateException("OAuth2 is only implemented for configured Google or Microsoft source providers at the moment");
+            dev.inboxbridge.service.oauth.SourceGrant.requireEndpoint(source.oauthProvider(), source.protocol(),
+                    source.host(), source.port(), source.tls());
         }
     }
 
     private void requireSupportedAuth(RuntimeEmailAccount bridge) {
         if (bridge.authMethod() == InboxBridgeConfig.AuthMethod.OAUTH2) {
-            throw new IllegalStateException("OAuth2 is only implemented for configured Google or Microsoft source providers at the moment");
+            dev.inboxbridge.service.oauth.SourceGrant.requireEndpoint(bridge.oauthProvider(), bridge.protocol(),
+                    bridge.host(), bridge.port(), bridge.tls());
         }
     }
 

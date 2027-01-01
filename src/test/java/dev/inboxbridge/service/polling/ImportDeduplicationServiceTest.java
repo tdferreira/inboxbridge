@@ -65,6 +65,8 @@ class ImportDeduplicationServiceTest {
         service.recordImport(first, target, new MailImportResponse("dest-1", "thread-1"));
 
         assertTrue(service.alreadyImported(second, target));
+        assertTrue(service.duplicateStatus(second, target).preserveSourceOriginal());
+        assertFalse(service.duplicateStatus(first, target).preserveSourceOriginal());
     }
 
     @Test

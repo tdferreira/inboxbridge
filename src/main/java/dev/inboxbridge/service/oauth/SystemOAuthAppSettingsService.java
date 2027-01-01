@@ -47,12 +47,13 @@ public class SystemOAuthAppSettingsService {
     @Transactional
     public SystemOAuthAppSettingsView view() {
         SystemOAuthAppSettings settings = repository.findSingleton().orElse(null);
+        String googleId = effectiveGoogleClientId(settings);
         return new SystemOAuthAppSettingsView(
                 effectiveMultiUserEnabled(settings),
                 settings == null ? null : settings.multiUserEnabledOverride,
                 effectiveGoogleDestinationUser(settings),
                 effectiveGoogleRedirectUri(settings),
-                effectiveGoogleClientId(settings),
+                isConfiguredValue(googleId) ? googleId : "",
                 googleClientSecretConfigured(settings),
                 googleRefreshTokenConfigured(settings),
                 effectiveMicrosoftClientId(settings),
@@ -285,7 +286,7 @@ public class SystemOAuthAppSettingsService {
         return secretEncryptionService.decrypt(ciphertext, nonce, keyVersion, context);
     }
 
-    private boolean isConfiguredValue(String value) {
+    static boolean isConfiguredValue(String value) {
         return value != null && !value.isBlank() && !"replace-me".equals(value.trim());
     }
 

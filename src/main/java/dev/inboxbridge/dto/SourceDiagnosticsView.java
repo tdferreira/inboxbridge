@@ -17,7 +17,8 @@ public record SourceDiagnosticsView(
         boolean idleSchedulerFallback,
         boolean idleSafetyPollingEnabled,
         List<SourceIdleWatchView> idleWatches,
-        java.time.Instant nextIdleSafetyPollAt) {
+        java.time.Instant nextIdleSafetyPollAt,
+        long pendingMessages) {
     public SourceDiagnosticsView(String destinationIdentityKey,
         String popLastSeenUidl,
         List<SourceImapCheckpointView> imapCheckpoints,
@@ -27,7 +28,7 @@ public record SourceDiagnosticsView(
         boolean idleSchedulerFallback,
         boolean idleSafetyPollingEnabled,
         List<SourceIdleWatchView> idleWatches) {
-        this(destinationIdentityKey, popLastSeenUidl, imapCheckpoints, sourceThrottle, destinationThrottle, idleHealthy, idleSchedulerFallback, idleSafetyPollingEnabled, idleWatches, null);
+        this(destinationIdentityKey, popLastSeenUidl, imapCheckpoints, sourceThrottle, destinationThrottle, idleHealthy, idleSchedulerFallback, idleSafetyPollingEnabled, idleWatches, null, 0);
     }
 
 }

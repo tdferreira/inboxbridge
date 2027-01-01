@@ -836,6 +836,15 @@ shared per-source execution guard still apply. If the new policy is explicitly
 disabled, the legacy detected-disconnection fallback retains its two-minute
 threshold and ordinary polling interval.
 
+After an authentication refusal, InboxBridge allows one retry after a minute,
+then waits 30 minutes and doubles the delay up to six hours. Rate limits use
+15 minutes to four hours. The pause applies across folders and polls for
+the same account. Update saved credentials if they have changed.
+
+InboxBridge leaves unreadable messages on the original server. Check the
+source and use its individual poll action to retry pending messages after
+fixing the underlying issue. Provider cooldowns still apply. Messages over 32 MiB require separate handling.
+
 Notifications trigger `idle-source` imports. Startup/reconnection queues a catch-up
 with trigger `idle-catchup`, counted separately. Successful renewals only update
 health diagnostics. Historical `idle-source` events from older versions cannot

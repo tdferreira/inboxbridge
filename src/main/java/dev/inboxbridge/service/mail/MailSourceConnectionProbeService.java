@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 import dev.inboxbridge.config.InboxBridgeConfig;
+import dev.inboxbridge.domain.FetchedMessage;
 import dev.inboxbridge.domain.RuntimeEmailAccount;
 import dev.inboxbridge.dto.EmailAccountConnectionTestResult;
 import dev.inboxbridge.service.polling.PollCancellationService;
@@ -110,7 +111,8 @@ public class MailSourceConnectionProbeService {
             Boolean sampleMessageMaterialized = null;
             if (sampleMessageAvailable) {
                 prefetchMessageMetadata(candidateFolder, candidateMessages);
-                sampleMessageMaterialized = !mailSourceMessageMapper.toFetchedMessages(bridge.id(), candidateFolder, candidateMessages).isEmpty();
+                sampleMessageMaterialized = mailSourceMessageMapper.toFetchedMessages(bridge.id(), candidateFolder, candidateMessages).stream()
+                        .anyMatch(FetchedMessage::readable);
             }
             Boolean forwardedMarkerSupported = MailSourceFolderService.resolveForwardedMarkerSupport(candidateFolder);
             return buildProbeResult(
@@ -149,7 +151,8 @@ public class MailSourceConnectionProbeService {
             boolean sampleMessageAvailable = candidateMessages.length > 0;
             Boolean sampleMessageMaterialized = null;
             if (sampleMessageAvailable) {
-                sampleMessageMaterialized = !mailSourceMessageMapper.toFetchedMessages(bridge.id(), candidateMessages).isEmpty();
+                sampleMessageMaterialized = mailSourceMessageMapper.toFetchedMessages(bridge.id(), candidateMessages).stream()
+                        .anyMatch(FetchedMessage::readable);
             }
             return buildProbeResult(
                     bridge,
@@ -348,7 +351,8 @@ public class MailSourceConnectionProbeService {
 
     private void requireSupportedAuth(RuntimeEmailAccount bridge) {
         if (bridge.authMethod() == InboxBridgeConfig.AuthMethod.OAUTH2) {
-            throw new IllegalStateException("OAuth2 is only implemented for configured Google or Microsoft source providers at the moment");
+            dev.inboxbridge.service.oauth.SourceGrant.requireEndpoint(bridge.oauthProvider(), bridge.protocol(),
+                    bridge.host(), bridge.port(), bridge.tls());
         }
     }
 

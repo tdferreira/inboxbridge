@@ -32,6 +32,9 @@ import jakarta.inject.Inject;
 public class SourceDiagnosticsService {
 
     @Inject
+    dev.inboxbridge.service.polling.MailRecoveryService recovery;
+
+    @Inject
     SourcePollingStateRepository sourcePollingStateRepository;
 
     @Inject
@@ -79,7 +82,8 @@ public class SourceDiagnosticsService {
                     usesImapIdle(account) && imapIdleHealthService != null && imapIdleHealthService.isSafetyPollingEnabled(account),
                     idleWatchViews(account),
                     usesImapIdle(account) && imapIdleHealthService != null
-                            ? imapIdleHealthService.nextSafetyPollAt(account, state == null ? null : state.lastSuccessAt) : null));
+                            ? imapIdleHealthService.nextSafetyPollAt(account, state == null ? null : state.lastSuccessAt) : null,
+                    recovery == null ? 0 : recovery.count(account)));
         }
         return result;
     }

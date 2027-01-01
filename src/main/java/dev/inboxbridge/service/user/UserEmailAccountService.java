@@ -33,6 +33,7 @@ import dev.inboxbridge.service.mail.SourceMailboxConfigurationChanged;
 import dev.inboxbridge.service.mail.SourceTransportSecurityService;
 import dev.inboxbridge.service.mail.MailSourceClient;
 import dev.inboxbridge.service.oauth.OAuthCredentialService;
+import dev.inboxbridge.service.oauth.SourceGrant;
 import dev.inboxbridge.service.polling.PollingSettingsService;
 import dev.inboxbridge.service.polling.SourcePollEventService;
 import dev.inboxbridge.service.polling.SourcePollingSettingsService;
@@ -53,6 +54,66 @@ public class UserEmailAccountService {
 
     @Inject
     UserEmailAccountRepository repository;
+
+    @Inject
+    dev.inboxbridge.service.polling.MailRecoveryService recovery;
+    @Inject
+    dev.inboxbridge.persistence.SourcePollEventRepository events;
+    @Inject
+    dev.inboxbridge.persistence.SourcePollingStateRepository states;
+    @Inject
+    dev.inboxbridge.persistence.SourcePollingSettingRepository overrides;
+
+    @Inject
+    dev.inboxbridge.service.mail.SourceLoginGuard loginGuard;
+
+    // A worker can outlive a configuration change. Read the current grant inside a short
+    // transaction and never fall back to a refresh token from a stale runtime snapshot.
+    @Transactional
+    public UserEmailAccount checkedSource(RuntimeEmailAccount source) {
+        UserEmailAccount saved = repository.findByEmailAccountId(source.id()).orElse(null);
+        SourceGrant.requireOwner(source, saved);
+        return saved;
+    }
+
+    @Transactional
+    public String currentGoogleSource(String subject) {
+        UserEmailAccount saved = repository.findById(Long.valueOf(subject.split(":", 3)[1]));
+        if (saved == null || saved.oauthProvider != InboxBridgeConfig.OAuthProvider.GOOGLE
+                || saved.authMethod != InboxBridgeConfig.AuthMethod.OAUTH2 || !SourceGrant.subject(saved).equals(subject)) {
+            throw new IllegalArgumentException("OAuth source changed. Start authorization again.");
+        }
+        return saved.emailAccountId;
+    }
+
+    private void resetRunHistory(String id) {
+        List<String> ids = List.of(id);
+        if (events != null) events.deleteBySourceIds(ids);
+        // The POP3 cursor lives on the run-state row. Remove operational history
+        // without losing destination-scoped checkpoints for the original mailbox.
+        if (states != null) states.findBySourceId(id).ifPresent(state -> {
+            state.lastFailureAt = null;
+            state.lastFailureReason = null;
+            state.lastSuccessAt = null;
+            state.cooldownUntil = null;
+            state.nextPollAt = null;
+            state.consecutiveFailures = 0;
+            state.updatedAt = Instant.now();
+        });
+        if (oAuthCredentialService.secureStorageConfigured()) {
+            oAuthCredentialService.deleteLegacySourceCredentials(id);
+        }
+        if (overrides != null) overrides.deleteBySourceIds(ids);
+    }
+
+    private void checkSourceId(String id, UserEmailAccount existing) {
+        if (id.length() > 120 || id.startsWith("destination-microsoft:")
+                || repository.findByEmailAccountId(id).filter(other -> existing == null
+                        || !other.id.equals(existing.id)).isPresent()
+                || envSourceService.configuredSources().stream().anyMatch(entry -> entry.source().id().equals(id))) {
+            throw new IllegalArgumentException("Mail fetcher ID already exists");
+        }
+    }
 
     @Inject
     UserGmailConfigRepository userGmailConfigRepository;
@@ -134,6 +195,7 @@ public class UserEmailAccountService {
         return repository.list("enabled", true);
     }
 
+    @Transactional
     public Optional<UserEmailAccount> findByEmailAccountId(String emailAccountId) {
         return repository.findByEmailAccountId(emailAccountId);
     }
@@ -222,6 +284,7 @@ public class UserEmailAccountService {
     public RuntimeEmailAccount preview(AppUser user, UpdateUserEmailAccountRequest request) {
         String emailAccountId = requireNonBlank(request.emailAccountId(), "Mail fetcher ID");
         UserEmailAccount existing = resolveExistingBridge(user, request);
+        checkSourceId(emailAccountId, existing);
         InboxBridgeConfig.Protocol protocol = parseProtocol(request.protocol());
         String host = requireNonBlank(request.host(), "Host");
         InboxBridgeConfig.AuthMethod authMethod = parseAuthMethod(request.authMethod());
@@ -254,10 +317,16 @@ public class UserEmailAccountService {
                 Optional.ofNullable(blankToNull(request.spamJunkSourceFolder())),
                 resolvePostPollSettings(protocol, request.markReadAfterPoll(), request.postPollAction(), request.postPollTargetFolder()),
                 null);
+        if (candidate.authMethod() == InboxBridgeConfig.AuthMethod.OAUTH2) {
+            SourceGrant.requireEndpoint(candidate.oauthProvider(), candidate.protocol(), candidate.host(), candidate.port(), candidate.tls());
+        }
         validateSpamJunkSettings(candidate);
         SourceFolderLabelMappings.parse(candidate.folderLabelMappings());
         if (candidate.enabled() && mailboxConflictService.conflictsWithCurrentDestination(user.id, candidate)) {
             throw new IllegalArgumentException(MailboxConflictService.SOURCE_DESTINATION_CONFLICT_MESSAGE);
+        }
+        if (authMethod == InboxBridgeConfig.AuthMethod.OAUTH2) {
+            SourceGrant.requireOwner(candidate, existing);
         }
         return candidate;
     }
@@ -269,20 +338,10 @@ public class UserEmailAccountService {
         }
         String emailAccountId = requireNonBlank(request.emailAccountId(), "Mail fetcher ID");
         UserEmailAccount existing = resolveExistingBridge(user, request);
+        checkSourceId(emailAccountId, existing);
         UserEmailAccount emailAccount = existing == null ? new UserEmailAccount() : existing;
-        // Fetcher IDs are global across env-backed runtime config, OAuth state,
-        // logs, and imported-message attribution, so renames must stay unique.
-        repository.findByEmailAccountId(emailAccountId)
-                .filter(candidate -> emailAccount.id == null || !candidate.id.equals(emailAccount.id))
-                .ifPresent(candidate -> {
-                    throw new IllegalArgumentException("Mail fetcher ID already exists");
-                });
-        boolean collidesWithSystemSource = envSourceService.configuredSources().stream()
-                .map(EnvSourceService.IndexedSource::source)
-                .anyMatch(source -> source.id().equals(emailAccountId));
-        if (collidesWithSystemSource) {
-            throw new IllegalArgumentException("Mail fetcher ID already exists");
-        }
+        String previousId = existing == null ? null : existing.emailAccountId;
+        String oldSubject = existing == null ? null : SourceGrant.subject(existing);
         boolean isNew = emailAccount.id == null;
         String host = requireNonBlank(request.host(), "Host");
         InboxBridgeConfig.AuthMethod authMethod = parseAuthMethod(request.authMethod());
@@ -292,7 +351,18 @@ public class UserEmailAccountService {
             oauthProvider = InboxBridgeConfig.OAuthProvider.MICROSOFT;
         }
         boolean requestedEnabled = request.enabled() == null || request.enabled();
-        String persistedRefreshToken = resolvePersistableRefreshToken(existing, authMethod, oauthProvider, request.oauthRefreshToken());
+        // Decrypt before mutating the ID used as authenticated encryption context.
+        String password = authMethod == InboxBridgeConfig.AuthMethod.PASSWORD
+                ? resolvePassword(existing, authMethod, request.password()) : "";
+        boolean sameGrant = existing != null && existing.authMethod == authMethod && existing.oauthProvider == oauthProvider
+                && host.equals(existing.host) && existing.username.equals(requireNonBlank(request.username(), "Username"))
+                && existing.protocol == parseProtocol(request.protocol())
+                && existing.port == (request.port() == null ? defaultPort(existing.protocol) : request.port())
+                && existing.tls == (request.tls() == null || request.tls());
+        String persistedRefreshToken = resolvePersistableRefreshToken(sameGrant ? existing : null,
+                authMethod, oauthProvider, request.oauthRefreshToken());
+        boolean replaceToken = blankToNull(request.oauthRefreshToken()) != null;
+        boolean inlineToken = replaceToken || (sameGrant && existing.oauthRefreshTokenCiphertext != null);
         boolean oauthConnectionPending = authMethod == InboxBridgeConfig.AuthMethod.OAUTH2
                 && oauthProvider != InboxBridgeConfig.OAuthProvider.NONE
                 && persistedRefreshToken.isBlank();
@@ -343,7 +413,7 @@ public class UserEmailAccountService {
                 emailAccount.authMethod,
                 emailAccount.oauthProvider,
                 emailAccount.username,
-                emailAccount.authMethod == InboxBridgeConfig.AuthMethod.PASSWORD ? resolvePassword(existing, emailAccount.authMethod, request.password()) : "",
+                password,
                 persistedRefreshToken,
                 Optional.ofNullable(blankToNull(request.folder())),
                 emailAccount.unreadOnly,
@@ -354,6 +424,9 @@ public class UserEmailAccountService {
                 Optional.ofNullable(emailAccount.spamJunkSourceFolder),
                 postPollSettings,
                 null);
+        if (candidate.authMethod() == InboxBridgeConfig.AuthMethod.OAUTH2) {
+            SourceGrant.requireEndpoint(candidate.oauthProvider(), candidate.protocol(), candidate.host(), candidate.port(), candidate.tls());
+        }
         validateSpamJunkSettings(candidate);
         SourceFolderLabelMappings.parse(candidate.folderLabelMappings());
         enforceUniqueSourceMailbox(user.id, emailAccount, candidate);
@@ -362,17 +435,37 @@ public class UserEmailAccountService {
             throw new IllegalArgumentException(MailboxConflictService.SOURCE_DESTINATION_CONFLICT_MESSAGE);
         }
 
-        if (request.password() != null && !request.password().isBlank()) {
+        if (isNew || !emailAccountId.equals(previousId)) {
+            resetRunHistory(emailAccountId);
+            if (recovery != null) {
+                recovery.remove(emailAccountId);
+                if (!isNew) recovery.rename(previousId, emailAccountId);
+            }
+            if (!isNew) {
+                resetRunHistory(previousId);
+                notifySourceMailboxConfigurationChanged(previousId);
+            }
+        }
+        if (!isNew && (!sameGrant || replaceToken) && oAuthCredentialService.secureStorageConfigured()) {
+            oAuthCredentialService.deleteMicrosoftCredential(oldSubject);
+            oAuthCredentialService.deleteGoogleCredential(oldSubject);
+        }
+        if (!isNew && states != null && (replaceToken || blankToNull(request.password()) != null)) {
+            resetCooldown(emailAccountId);
+        }
+        emailAccount.passwordCiphertext = emailAccount.passwordNonce = null;
+        emailAccount.oauthRefreshTokenCiphertext = emailAccount.oauthRefreshTokenNonce = null;
+        if (!password.isBlank()) {
             SecretEncryptionService.EncryptedValue encrypted = secretEncryptionService.encrypt(
-                    request.password(),
+                    password,
                     "user-bridge:" + user.id + ":" + emailAccount.emailAccountId + ":password");
             emailAccount.passwordCiphertext = encrypted.ciphertextBase64();
             emailAccount.passwordNonce = encrypted.nonceBase64();
             emailAccount.keyVersion = secretEncryptionService.keyVersion();
         }
-        if (request.oauthRefreshToken() != null && !request.oauthRefreshToken().isBlank()) {
+        if (inlineToken && !persistedRefreshToken.isBlank()) {
             SecretEncryptionService.EncryptedValue encrypted = secretEncryptionService.encrypt(
-                    request.oauthRefreshToken(),
+                    persistedRefreshToken,
                     "user-bridge:" + user.id + ":" + emailAccount.emailAccountId + ":oauth-refresh-token");
             emailAccount.oauthRefreshTokenCiphertext = encrypted.ciphertextBase64();
             emailAccount.oauthRefreshTokenNonce = encrypted.nonceBase64();
@@ -392,12 +485,25 @@ public class UserEmailAccountService {
                         .get(emailAccount.emailAccountId));
     }
 
+    private void resetCooldown(String sourceId) {
+        if (states == null) return;
+        states.findBySourceId(sourceId).ifPresent(state -> {
+            state.consecutiveFailures = 0;
+            state.cooldownUntil = null;
+            state.nextPollAt = null;
+        });
+    }
+
     @Transactional
     public boolean enableAfterSuccessfulOauthConnection(String emailAccountId) {
         UserEmailAccount emailAccount = repository.findByEmailAccountId(emailAccountId).orElse(null);
-        if (emailAccount == null
-                || emailAccount.authMethod != InboxBridgeConfig.AuthMethod.OAUTH2
-                || !emailAccount.enableAfterOauthConnect) {
+        if (emailAccount == null || emailAccount.authMethod != InboxBridgeConfig.AuthMethod.OAUTH2) {
+            return false;
+        }
+        resetCooldown(emailAccountId);
+        if (loginGuard != null) loginGuard.credentialsChanged(emailAccountId, emailAccount.userId);
+        if (!emailAccount.enableAfterOauthConnect) {
+            notifySourceMailboxConfigurationChanged(emailAccountId);
             return false;
         }
 
@@ -451,6 +557,12 @@ public class UserEmailAccountService {
         UserEmailAccount bridge = repository.findByEmailAccountId(emailAccountId)
                 .filter(existing -> existing.userId.equals(user.id))
                 .orElseThrow(() -> new IllegalArgumentException("Unknown mail fetcher id"));
+        if (oAuthCredentialService.secureStorageConfigured()) {
+            oAuthCredentialService.deleteGoogleCredential(SourceGrant.subject(bridge));
+            oAuthCredentialService.deleteMicrosoftCredential(SourceGrant.subject(bridge));
+        }
+        resetRunHistory(emailAccountId);
+        if (recovery != null) recovery.remove(emailAccountId);
         repository.delete(bridge);
         notifySourceMailboxConfigurationChanged(emailAccountId);
     }
@@ -592,7 +704,7 @@ public class UserEmailAccountService {
         if (emailAccount.oauthProvider != InboxBridgeConfig.OAuthProvider.MICROSOFT || !oAuthCredentialService.secureStorageConfigured()) {
             return Optional.empty();
         }
-        return oAuthCredentialService.findMicrosoftCredential(emailAccount.emailAccountId)
+        return oAuthCredentialService.findMicrosoftCredential(SourceGrant.subject(emailAccount))
                 .map(OAuthCredentialService.StoredOAuthCredential::refreshToken)
                 .filter(token -> token != null && !token.isBlank());
     }
@@ -601,7 +713,7 @@ public class UserEmailAccountService {
         if (emailAccount.oauthProvider != InboxBridgeConfig.OAuthProvider.GOOGLE || !oAuthCredentialService.secureStorageConfigured()) {
             return Optional.empty();
         }
-        return oAuthCredentialService.findGoogleCredential("source-google:" + emailAccount.emailAccountId)
+        return oAuthCredentialService.findGoogleCredential(SourceGrant.subject(emailAccount))
                 .map(OAuthCredentialService.StoredOAuthCredential::refreshToken)
                 .filter(token -> token != null && !token.isBlank());
     }
@@ -611,7 +723,7 @@ public class UserEmailAccountService {
             return lastEvent;
         }
         if (lastEvent.error().contains("configured for OAuth2 but has no refresh token")) {
-            OAuthCredentialService.StoredOAuthCredential credential = oAuthCredentialService.findMicrosoftCredential(emailAccount.emailAccountId).orElse(null);
+            OAuthCredentialService.StoredOAuthCredential credential = oAuthCredentialService.findMicrosoftCredential(SourceGrant.subject(emailAccount)).orElse(null);
             if (credential != null && credential.updatedAt() != null && lastEvent.finishedAt() != null
                     && credential.updatedAt().isAfter(lastEvent.finishedAt())) {
                 return null;

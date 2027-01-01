@@ -41,6 +41,9 @@ function DestinationMailboxSection({
   const configured = Boolean(destinationMeta?.configured)
   const hasLinkedDestination = Boolean(destinationMeta?.linked)
   const savedProviderConnected = configured && hasLinkedDestination
+  const googleAvailable = destinationMeta?.googleAuthorizationAvailable
+    ?? destinationMeta?.sharedGoogleClientConfigured
+    ?? destinationMeta?.sharedClientConfigured
   const hasSidebar = !collapsed && isAdmin && savedIsGmailProvider
 
   function openDialog() {
@@ -109,7 +112,7 @@ function DestinationMailboxSection({
                   <div className="muted-box gmail-simplified-status full">
                     <strong>{t(savedProviderConnected ? 'destination.gmailReadyTitle' : 'destination.gmailPendingTitle')}</strong><br />
                     {t(savedProviderConnected ? 'destination.gmailReadyBody' : 'destination.gmailPendingBody')}
-                    {!destinationMeta?.sharedGoogleClientConfigured ? (
+                    {!googleAvailable ? (
                       <>
                         <br />
                         {t('destination.gmailAdminRequired')}
@@ -122,6 +125,8 @@ function DestinationMailboxSection({
 
             {dialogOpen ? (
               <DestinationMailboxDialog
+                googleAvailable={googleAvailable}
+                isAdmin={isAdmin}
                 destinationConfig={dialogDraftConfig || destinationConfig}
                 destinationFolders={destinationFolders}
                 destinationFoldersLoading={destinationFoldersLoading}

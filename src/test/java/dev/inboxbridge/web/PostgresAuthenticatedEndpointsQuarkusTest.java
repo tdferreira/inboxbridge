@@ -80,6 +80,69 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
     @Inject
     dev.inboxbridge.persistence.PasskeyCeremonyRepository passkeyCeremonyRepository;
 
+    @Inject
+    dev.inboxbridge.service.user.UserEmailAccountService mailboxes;
+    @Inject
+    dev.inboxbridge.service.oauth.OAuthCredentialService credentials;
+
+    @Test
+    void encryptedGrantsAreOwnerBoundOnWorkersAndRemovedOnDeletion() throws Exception {
+        for (var provider : List.of(InboxBridgeConfig.OAuthProvider.GOOGLE, InboxBridgeConfig.OAuthProvider.MICROSOFT)) {
+            var fixture = QuarkusTransaction.requiringNew().call(this::seedConfiguredMailboxUser);
+            var saved = QuarkusTransaction.requiringNew().call(() -> {
+                var row = userEmailAccountRepository.findByEmailAccountId(fixture.sourceId()).orElseThrow();
+                row.enabled = false;
+                row.authMethod = InboxBridgeConfig.AuthMethod.OAUTH2;
+                row.oauthProvider = provider;
+                row.host = provider == InboxBridgeConfig.OAuthProvider.GOOGLE ? "imap.gmail.com" : "outlook.office365.com";
+                row.passwordCiphertext = row.passwordNonce = null;
+                return row;
+            });
+            var subject = dev.inboxbridge.service.oauth.SourceGrant.subject(saved);
+            var source = new dev.inboxbridge.domain.RuntimeEmailAccount(saved.emailAccountId, "USER", saved.userId,
+                    fixture.username(), false, saved.protocol, saved.host, saved.port, saved.tls, saved.authMethod,
+                    provider, saved.username, "", "", java.util.Optional.of("INBOX"), false, java.util.Optional.empty(), null);
+            Instant expires = Instant.now().plusSeconds(3600);
+            if (provider == InboxBridgeConfig.OAuthProvider.GOOGLE) {
+                credentials.storeGoogleCredential(subject, "test-refresh", "test-access", expires, "scope", "Bearer");
+            } else {
+                credentials.storeMicrosoftCredential(subject, "test-refresh", "test-access", expires, "scope", "Bearer");
+            }
+            // Real worker threads have no request-scoped Hibernate session.
+            try (var worker = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                assertEquals("test-refresh", worker.submit(() ->
+                        mailboxes.decryptRefreshToken(mailboxes.checkedSource(source))).get(10, java.util.concurrent.TimeUnit.SECONDS));
+                var owner = QuarkusTransaction.requiringNew().call(() -> appUserService.findById(saved.userId).orElseThrow());
+                mailboxes.delete(owner, saved.emailAccountId);
+                assertTrue(credentials.findGoogleCredential(subject).isEmpty());
+                assertTrue(credentials.findMicrosoftCredential(subject).isEmpty());
+                var failed = org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.ExecutionException.class,
+                        () -> worker.submit(() -> mailboxes.checkedSource(source)).get(10, java.util.concurrent.TimeUnit.SECONDS));
+                assertTrue(failed.getCause() instanceof IllegalArgumentException);
+            }
+        }
+    }
+
+    @Test
+    void unrelatedUserCannotPreviewOrRetryAnotherMailbox() {
+        var first = QuarkusTransaction.requiringNew().call(this::seedConfiguredMailboxUser);
+        var second = QuarkusTransaction.requiringNew().call(this::seedConfiguredMailboxUser);
+        BrowserSession actor = loginBrowser(second.username(), second.password());
+        for (String provider : List.of("GOOGLE", "MICROSOFT")) {
+            for (String action : List.of("test-connection", "folders")) {
+                var body = Map.of("emailAccountId", first.sourceId(), "protocol", "IMAP", "authMethod", "OAUTH2",
+                        "oauthProvider", provider, "host", "imap.example.test", "username", "synthetic@example.test");
+                given().cookie(SESSION_COOKIE, actor.sessionToken()).cookie(CSRF_COOKIE, actor.csrfToken())
+                        .header(CSRF_HEADER, actor.csrfToken()).contentType("application/json").body(body)
+                        .when().post("/api/app/email-accounts/" + action).then().statusCode(400)
+                        .body("message", equalTo("Mail fetcher ID already exists"));
+            }
+        }
+        given().cookie(SESSION_COOKIE, actor.sessionToken()).cookie(CSRF_COOKIE, actor.csrfToken())
+                .header(CSRF_HEADER, actor.csrfToken()).when()
+                .post("/api/app/email-accounts/{id}/poll/run", first.sourceId()).then().statusCode(400);
+    }
+
     @Test
     void idleTimingApiRejectsUnsafeValuesForAdminAndMailboxOwner() {
         BrowserSession admin = loginBrowserAsAdmin();
@@ -618,6 +681,30 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
                 .statusCode(200)
                 .body("running", equalTo(false))
                 .body("state", equalTo("IDLE"));
+    }
+
+    @Test
+    void missingGmailClientCannotReplaceAnExistingDestination() {
+        var fixture = QuarkusTransaction.requiringNew().call(this::seedConfiguredMailboxUser);
+        var session = loginBrowser(fixture.username(), fixture.password());
+
+        given().redirects().follow(false).cookie(SESSION_COOKIE, session.sessionToken())
+                .when().get("/api/google-oauth/start/self?lang=en")
+                .then().statusCode(400)
+                .body("message", containsString("Client ID and Client Secret"));
+        given().cookie(SESSION_COOKIE, session.sessionToken())
+                .cookie(CSRF_COOKIE, session.csrfToken()).header(CSRF_HEADER, session.csrfToken())
+                .contentType("application/json").body(Map.of("provider", "GMAIL_API"))
+                .when().put("/api/app/destination-config")
+                .then().statusCode(400)
+                .body("message", containsString("Administration > OAuth Apps"));
+        given().cookie(SESSION_COOKIE, session.sessionToken())
+                .when().get("/api/app/destination-config")
+                .then().statusCode(200)
+                .body("googleAuthorizationAvailable", equalTo(false))
+                .body("provider", equalTo("GENERIC_IMAP"))
+                .body("passwordConfigured", equalTo(true))
+                .body("folder", equalTo("Archive/InboxBridge"));
     }
 
     @Test

@@ -259,7 +259,7 @@ class UserEmailAccountServiceTest {
         service.oAuthCredentialService = new FakeOAuthCredentialService(
                 new OAuthCredentialService.StoredOAuthCredential(
                         OAuthCredentialService.MICROSOFT_PROVIDER,
-                        "outlook-main",
+                        dev.inboxbridge.service.oauth.SourceGrant.subject(service.repository.findByEmailAccountId("outlook-main").orElseThrow()),
                         "refresh-token",
                         "access-token",
                         Instant.parse("2026-03-27T09:28:30Z"),
@@ -287,7 +287,7 @@ class UserEmailAccountServiceTest {
         service.oAuthCredentialService = new FakeOAuthCredentialService(
                 new OAuthCredentialService.StoredOAuthCredential(
                         OAuthCredentialService.MICROSOFT_PROVIDER,
-                        "outlook-main",
+                        dev.inboxbridge.service.oauth.SourceGrant.subject(service.repository.findByEmailAccountId("outlook-main").orElseThrow()),
                         "refresh-token",
                         "access-token",
                         Instant.parse("2026-03-27T09:28:30Z"),
@@ -667,7 +667,7 @@ class UserEmailAccountServiceTest {
                 null,
                 new OAuthCredentialService.StoredOAuthCredential(
                         OAuthCredentialService.GOOGLE_PROVIDER,
-                        "source-google:google-source",
+                        dev.inboxbridge.service.oauth.SourceGrant.subject(service.repository.findByEmailAccountId("google-source").orElseThrow()),
                         "refresh-token",
                         "access-token",
                         Instant.parse("2026-03-27T09:28:30Z"),
@@ -707,7 +707,7 @@ class UserEmailAccountServiceTest {
                 null,
                 new OAuthCredentialService.StoredOAuthCredential(
                         OAuthCredentialService.GOOGLE_PROVIDER,
-                        "source-google:google-source",
+                        dev.inboxbridge.service.oauth.SourceGrant.subject(service.repository.findByEmailAccountId("google-source").orElseThrow()),
                         "refresh-token",
                         "access-token",
                         Instant.parse("2026-03-27T09:28:30Z"),
@@ -958,6 +958,98 @@ class UserEmailAccountServiceTest {
 
         assertEquals(1, event.events.size());
         assertEquals("fetcher-a", event.events.getFirst().sourceId());
+    }
+
+    @Test
+    void previewsRejectForeignSystemAndReservedIdsBeforeConnecting() {
+        var service = service();
+        service.upsert(user(1L), oauthRequest("private-source"));
+        for (String id : List.of("private-source", "destination-microsoft:1")) {
+            assertThrows(IllegalArgumentException.class, () -> service.testConnection(user(2L), oauthRequest(id)));
+            assertThrows(IllegalArgumentException.class, () -> service.listFolders(user(2L), oauthRequest(id)));
+        }
+        assertThrows(IllegalArgumentException.class, () -> service.upsert(user(2L), oauthRequest("destination-microsoft:1")));
+        var system = org.mockito.Mockito.mock(InboxBridgeConfig.Source.class);
+        org.mockito.Mockito.when(system.id()).thenReturn("system-mail");
+        service.envSourceService = org.mockito.Mockito.mock(EnvSourceService.class);
+        org.mockito.Mockito.when(service.envSourceService.configuredSources())
+                .thenReturn(List.of(new EnvSourceService.IndexedSource(0, system)));
+        assertThrows(IllegalArgumentException.class, () -> service.preview(user(1L), request(null, "system-mail")));
+    }
+
+    @Test
+    void reusedIdHasNoRunHistoryButKeepsDestinationCheckpoints() {
+        var service = service();
+        var state = new dev.inboxbridge.persistence.SourcePollingState();
+        state.sourceId = "shared-id";
+        state.consecutiveFailures = 4;
+        state.lastFailureReason = "old error";
+        state.cooldownUntil = state.nextPollAt = state.lastFailureAt = state.lastSuccessAt = Instant.now();
+        state.popLastSeenUidl = "old-uidl";
+        state.popCheckpointDestinationKey = "old-destination";
+        service.states = org.mockito.Mockito.mock(dev.inboxbridge.persistence.SourcePollingStateRepository.class);
+        org.mockito.Mockito.when(service.states.findBySourceId(state.sourceId)).thenReturn(Optional.of(state));
+        service.events = org.mockito.Mockito.mock(dev.inboxbridge.persistence.SourcePollEventRepository.class);
+        service.overrides = org.mockito.Mockito.mock(dev.inboxbridge.persistence.SourcePollingSettingRepository.class);
+        service.upsert(user(2L), oauthRequest(state.sourceId));
+        assertEquals(0, state.consecutiveFailures);
+        assertTrue(state.cooldownUntil == null && state.nextPollAt == null && state.lastFailureAt == null
+                && state.lastSuccessAt == null && state.lastFailureReason == null);
+        assertEquals("old-uidl", state.popLastSeenUidl);
+        assertEquals("old-destination", state.popCheckpointDestinationKey);
+        org.mockito.Mockito.verify(service.events).deleteBySourceIds(List.of(state.sourceId));
+        org.mockito.Mockito.verify(service.overrides).deleteBySourceIds(List.of(state.sourceId));
+    }
+
+    @Test
+    void deletedSourceCannotLendEitherProviderGrantToTheNextOwner() {
+        for (String provider : List.of("MICROSOFT", "GOOGLE")) {
+            var service = service();
+            var credentials = org.mockito.Mockito.mock(OAuthCredentialService.class);
+            service.oAuthCredentialService = credentials;
+            org.mockito.Mockito.when(credentials.secureStorageConfigured()).thenReturn(true);
+            var request = new UpdateUserEmailAccountRequest(null, "shared-id", true, "IMAP",
+                    provider.equals("GOOGLE") ? "imap.gmail.com" : "outlook.office365.com",
+                    993, true, "OAUTH2", provider, "owner@example.test", "", "", "INBOX", false, "");
+            service.upsert(user(1L), request);
+            var first = service.repository.findByEmailAccountId("shared-id").orElseThrow();
+            var subject = dev.inboxbridge.service.oauth.SourceGrant.subject(first);
+            var old = new OAuthCredentialService.StoredOAuthCredential(provider, subject, "synthetic-refresh",
+                    "synthetic-access", Instant.MAX, "scope", "Bearer", Instant.EPOCH);
+            org.mockito.Mockito.when(credentials.findGoogleCredential(subject)).thenReturn(Optional.of(old));
+            org.mockito.Mockito.when(credentials.findMicrosoftCredential(subject)).thenReturn(Optional.of(old));
+            assertEquals("synthetic-refresh", service.decryptRefreshToken(first));
+            service.delete(user(1L), "shared-id");
+            org.mockito.Mockito.verify(credentials).deleteGoogleCredential(subject);
+            org.mockito.Mockito.verify(credentials).deleteMicrosoftCredential(subject);
+            var view = service.upsert(user(2L), request);
+            assertFalse(view.enabled());
+            assertFalse(view.oauthRefreshTokenConfigured());
+            var second = service.repository.findByEmailAccountId("shared-id").orElseThrow();
+            assertFalse(subject.equals(dev.inboxbridge.service.oauth.SourceGrant.subject(second)));
+            assertEquals("", service.decryptRefreshToken(second));
+        }
+    }
+
+    @Test
+    void renameKeepsGrantButStaleRuntimeCannotUseIt() {
+        var service = service();
+        var owner = user(1L);
+        service.upsert(owner, oauthRequest("old"));
+        var before = service.repository.findByEmailAccountId("old").orElseThrow();
+        var snapshot = service.preview(owner, new UpdateUserEmailAccountRequest("old", "old", true,
+                "IMAP", "outlook.office365.com", 993, true, "OAUTH2", "MICROSOFT", "user@example.com",
+                "", "", "INBOX", false, ""));
+        assertEquals(before, service.checkedSource(snapshot));
+        String key = dev.inboxbridge.service.oauth.SourceGrant.subject(before);
+        var edit = new UpdateUserEmailAccountRequest("old", "new", true, "IMAP", "outlook.office365.com",
+                993, true, "OAUTH2", "MICROSOFT", "user@example.com", "", "", "INBOX", false, "");
+        service.upsert(owner, edit);
+        var after = service.repository.findByEmailAccountId("new").orElseThrow();
+        assertEquals(key, dev.inboxbridge.service.oauth.SourceGrant.subject(after));
+        assertEquals("refresh-token", service.decryptRefreshToken(after));
+        assertThrows(IllegalArgumentException.class, () -> service.preview(owner, edit));
+        assertThrows(IllegalArgumentException.class, () -> service.checkedSource(snapshot));
     }
 
     private UserEmailAccountService service() {

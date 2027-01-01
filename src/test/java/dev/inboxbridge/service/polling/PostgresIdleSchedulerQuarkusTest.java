@@ -32,6 +32,14 @@ import jakarta.transaction.TransactionManager;
 @TestProfile(PostgresQuarkusTestProfile.class)
 @QuarkusTestResource(value = PostgresTestResource.class, restrictToAnnotatedClass = true)
 class PostgresIdleSchedulerQuarkusTest {
+    @Inject MailRecoveryService recovery;
+    @Inject SourcePollingStateService stateService;
+
+    @Test
+    void migratedDatabasePersistsAndIsolatesRecovery() {
+        MailRecoveryQuarkusTest.exercise(recovery, stateService);
+    }
+
     @Inject PollingService polling;
     @Inject ImapIdleHealthService health;
     @Inject EntityManager entities;

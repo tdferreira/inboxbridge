@@ -116,6 +116,29 @@ class ContainerReleaseTests(unittest.TestCase):
         finally:
             subprocess.run(['docker','volume','rm',volume],check=True,capture_output=True)
 
+    def test_nginx_configs_are_readable_from_private_checkouts(self):
+        # Docker COPY otherwise preserves 0600 from a checkout made with umask 077.
+        for path in ('dev/Dockerfile.frontend', 'admin-ui/Dockerfile', 'docker/release/Dockerfile.frontend'):
+            with self.subTest(path=path):
+                image = (ROOT / path).read_text().split('FROM nginx:')[-1]
+                self.assertIn('USER 101:101', image)
+                configs = [line for line in image.splitlines()
+                           if line.startswith('COPY ') and ' /etc/nginx/' in line]
+                self.assertEqual(len(configs), 3 if path.startswith('docker/release/') else 2)
+                for line in configs:
+                    self.assertIn(' --chmod=0444 ', line)
+
+    def test_release_checks_both_ingress_modes_as_the_runtime_user(self):
+        image = (ROOT / 'docker/release/Dockerfile.frontend').read_text()
+        # The file mode alone does not grant search permission on the parent.
+        directory = '/etc/nginx/inboxbridge'
+        for config in ('internal-tls.conf', 'proxy.conf.template'):
+            path = f'{directory}/{config}'
+            self.assertLess(image.index(f' {path}'), image.index(f'chmod 0555 {directory}'))
+            self.assertLess(image.index(f'chmod 0555 {directory}'), image.index('USER 101:101'))
+            self.assertLess(image.index('USER 101:101'), image.index(f'test -r {path}'))
+            self.assertIn(f'test ! -w {path}', image)
+
     def test_ingress_reports_only_known_negotiated_key_exchanges(self):
         tls = (ROOT / 'admin-ui/nginx.conf').read_text()
         proxy = (ROOT / 'docker/release/ingress/default.conf.template').read_text()

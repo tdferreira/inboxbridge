@@ -112,7 +112,7 @@ class AdminDashboardServiceTest {
 
             @Override
             public Optional<StoredOAuthCredential> findMicrosoftCredential(String sourceId) {
-                if ("outlook-main-imap".equals(sourceId)) {
+                if (dev.inboxbridge.service.oauth.SourceGrant.system("outlook-main-imap").equals(sourceId)) {
                     return Optional.of(new StoredOAuthCredential(
                             MICROSOFT_PROVIDER,
                             sourceId,
@@ -445,7 +445,7 @@ class AdminDashboardServiceTest {
 
         @Override
         public Optional<StoredOAuthCredential> findMicrosoftCredential(String sourceId) {
-            if ("outlook-main-imap".equals(sourceId)) {
+            if (dev.inboxbridge.service.oauth.SourceGrant.system("outlook-main-imap").equals(sourceId)) {
                 return Optional.of(new StoredOAuthCredential(
                         MICROSOFT_PROVIDER,
                         sourceId,

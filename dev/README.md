@@ -18,6 +18,11 @@ change them before configuring test accounts. Polling is disabled initially.
 Only the frontend is published, bound to loopback (host 3000 to internal 8443). Backend and PostgreSQL use
 TLS with certificates generated inside a dedicated Docker volume.
 
+The frontend image sets read-only permissions on public Nginx configuration
+so a checkout created with `umask 077` works without relaxing host file permissions.
+Run `./scripts/dev security-runtime` after startup to check HTTPS and container isolation.
+For a custom port, pass `--base-url https://localhost:3001` with the matching port.
+
 To export the public development CA, use `./scripts/dev ca`; the certificate is
 written to `.dev-local/ca.crt`. See `docs/TRUST_LOCAL_CA.md` if you choose to trust
 it for browser/passkey testing. Setup does not alter the macOS trust store.

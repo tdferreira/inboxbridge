@@ -18,6 +18,8 @@ import jakarta.transaction.Transactional;
 
 @ApplicationScoped
 public class UserGmailConfigService {
+    public static final String GOOGLE_CLIENT_REQUIRED =
+            "Gmail requires a Google Client ID and Client Secret. Ask an administrator to configure them in Administration > OAuth Apps > Google OAuth.";
 
     @Inject
     UserGmailConfigRepository repository;
@@ -275,6 +277,15 @@ public class UserGmailConfigService {
                 .map(String::trim);
     }
 
+    // Client availability does not require the user's first consent or a refresh token.
+    public boolean googleAuthorizationAvailable(Long userId) {
+        return sharedGoogleClientConfigured() || (secretEncryptionService.isConfigured()
+                && repository.findByUserId(userId)
+                        .filter(row -> !effectiveClientId(userId, row).isBlank()
+                                && !effectiveClientSecret(userId, row).isBlank())
+                        .isPresent());
+    }
+
     public boolean sharedGoogleClientConfigured() {
         return systemOAuthAppSettingsService.googleClientConfigured();
     }
@@ -303,7 +314,7 @@ public class UserGmailConfigService {
 
     private String effectiveClientId(Long userId, UserGmailConfig config) {
         String stored = config == null ? "" : decrypt(config.clientIdCiphertext, config.clientIdNonce, config.keyVersion, "user-gmail:" + userId + ":client-id");
-        if (!stored.isBlank()) {
+        if (SystemOAuthAppSettingsService.isConfiguredValue(stored)) {
             return stored;
         }
         return sharedGoogleClientConfigured() ? systemOAuthAppSettingsService.googleClientId() : "";
@@ -311,7 +322,7 @@ public class UserGmailConfigService {
 
     private String effectiveClientSecret(Long userId, UserGmailConfig config) {
         String stored = config == null ? "" : decrypt(config.clientSecretCiphertext, config.clientSecretNonce, config.keyVersion, "user-gmail:" + userId + ":client-secret");
-        if (!stored.isBlank()) {
+        if (SystemOAuthAppSettingsService.isConfiguredValue(stored)) {
             return stored;
         }
         return sharedGoogleClientConfigured() ? systemOAuthAppSettingsService.googleClientSecret() : "";

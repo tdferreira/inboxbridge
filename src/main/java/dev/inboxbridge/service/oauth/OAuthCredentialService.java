@@ -85,6 +85,16 @@ public class OAuthCredentialService {
         return storeCredential(MICROSOFT_PROVIDER, sourceId, refreshToken, accessToken, accessExpiresAt, scope, tokenType);
     }
 
+    /** Retire pre-isolation credentials without ever interpreting a destination key as a source. */
+    @Transactional
+    public void deleteLegacySourceCredentials(String sourceId) {
+        if (sourceId == null || sourceId.isBlank() || sourceId.length() > 120) return;
+        deleteGoogleCredential("source-google:" + sourceId);
+        if (!sourceId.startsWith("destination-microsoft:")) {
+            deleteMicrosoftCredential(sourceId);
+        }
+    }
+
     @Transactional
     public boolean deleteGoogleCredential(String subjectKey) {
         return deleteCredential(GOOGLE_PROVIDER, subjectKey);
@@ -103,6 +113,11 @@ public class OAuthCredentialService {
     @Transactional
     public long deleteMicrosoftCredentials(List<String> sourceIds) {
         return repository.deleteByProviderAndSubjects(MICROSOFT_PROVIDER, sourceIds);
+    }
+
+    @Transactional
+    public void clearGoogleAccessToken(String subject) {
+        clearAccessToken(GOOGLE_PROVIDER, subject);
     }
 
     @Transactional

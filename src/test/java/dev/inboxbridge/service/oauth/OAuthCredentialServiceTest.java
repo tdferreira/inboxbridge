@@ -15,8 +15,27 @@ import org.junit.jupiter.api.Test;
 
 import dev.inboxbridge.persistence.OAuthCredential;
 import dev.inboxbridge.persistence.OAuthCredentialRepository;
+import dev.inboxbridge.dto.GoogleTokenResponse;
 
 class OAuthCredentialServiceTest {
+
+    @Test
+    void retiringLegacySourceCredentialsPreservesDestinationsAndScopedKeys() {
+        var service = configuredService(new InMemoryOAuthCredentialRepository());
+        Instant expiry = Instant.now().plusSeconds(3600);
+        String destination = "destination-microsoft:7";
+        String current = SourceGrant.system("shared-id");
+        for (String id : java.util.List.of(destination, current, "shared-id")) {
+            service.storeMicrosoftCredential(id, "synthetic", "access", expiry, "scope", "Bearer");
+            service.deleteLegacySourceCredentials(id);
+        }
+        service.storeGoogleCredential("source-google:shared-id", "synthetic", "access", expiry, "scope", "Bearer");
+        service.deleteLegacySourceCredentials("shared-id");
+        assertTrue(service.findMicrosoftCredential(destination).isPresent());
+        assertTrue(service.findMicrosoftCredential(current).isPresent());
+        assertTrue(service.findMicrosoftCredential("shared-id").isEmpty());
+        assertTrue(service.findGoogleCredential("source-google:shared-id").isEmpty());
+    }
 
     @Test
     void storesAndLoadsEncryptedMicrosoftCredentials() {
@@ -42,6 +61,50 @@ class OAuthCredentialServiceTest {
         assertEquals("refresh-token-1", loaded.refreshToken());
         assertEquals("access-token-1", loaded.accessToken());
         assertEquals(expiresAt, loaded.accessExpiresAt());
+    }
+
+    @Test
+    void expiredGoogleSourceRefreshesOnlyItsOwnGrantAndReusesTheNewAccessToken() {
+        var repository = new InMemoryOAuthCredentialRepository();
+        var credentials = configuredService(repository);
+        String source = SourceGrant.system("test-source");
+        String other = SourceGrant.system("other-source");
+        String scope = GoogleOAuthService.GMAIL_SOURCE_SCOPE;
+        credentials.storeGoogleCredential(source, "source-refresh", "expired", Instant.EPOCH, scope, "Bearer");
+        credentials.storeGoogleCredential(other, "other-refresh", "other-access",
+                Instant.now().plusSeconds(3600), scope, "Bearer");
+        var otherBefore = credentials.findGoogleCredential(other).orElseThrow();
+
+        // Simulate only the provider response. Keep expiry checks, encryption and storage in the real services.
+        var google = new GoogleOAuthService() {
+            int requests;
+
+            @Override
+            protected GoogleTokenResponse executeTokenRequest(GoogleOAuthProfile profile, String body, boolean refreshFlow) {
+                assertTrue(refreshFlow);
+                assertEquals(source, profile.subjectKey());
+                var fields = java.util.List.of(body.split("&"));
+                assertTrue(fields.contains("grant_type=refresh_token"));
+                assertTrue(fields.contains("refresh_token=source-refresh"));
+                return new GoogleTokenResponse("renewed-" + ++requests, null, 3600L, scope, "Bearer");
+            }
+        };
+        google.oAuthCredentialService = credentials;
+        var profile = new GoogleOAuthService.GoogleOAuthProfile(source, "test-client", "synthetic",
+                "stale-snapshot", "https://example.test/callback", scope);
+        assertEquals("renewed-1", google.getAccessToken(profile));
+        assertEquals("renewed-1", google.getAccessToken(profile));
+        assertEquals(1, google.requests);
+        var saved = credentials.findGoogleCredential(source).orElseThrow();
+        assertEquals("source-refresh", saved.refreshToken());
+        assertEquals("renewed-1", saved.accessToken());
+        assertTrue(saved.accessExpiresAt().isAfter(Instant.now().plusSeconds(3000)));
+        assertNotEquals(saved.accessToken(), repository.get("GOOGLE", source).accessTokenCiphertext);
+
+        google.clearCachedToken(source);
+        assertEquals("renewed-2", google.getAccessToken(profile));
+        assertEquals(2, google.requests);
+        assertEquals(otherBefore, credentials.findGoogleCredential(other).orElseThrow());
     }
 
     @Test
@@ -131,6 +194,11 @@ class OAuthCredentialServiceTest {
         @Override
         public Optional<OAuthCredential> findByProviderAndSubject(String provider, String subjectKey) {
             return Optional.ofNullable(store.get(key(provider, subjectKey)));
+        }
+
+        @Override
+        public void delete(OAuthCredential credential) {
+            store.remove(key(credential.provider, credential.subjectKey));
         }
 
         @Override

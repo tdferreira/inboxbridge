@@ -261,14 +261,14 @@ fi
 verify() {
   local expected=$1
   for attempt in {1..90}; do
-    if [[ $(sql -c "SELECT max(version::int) FROM flyway_schema_history WHERE success") -ge 75 ]] &&
+    if [[ $(sql -c "SELECT max(version::int) FROM flyway_schema_history WHERE success") -ge 76 ]] &&
        [[ $(sql -c "SELECT count(*) FROM pg_stat_ssl WHERE ssl AND version='TLSv1.3'") -gt 0 ]]; then
       break
     fi
     sleep 2
   done
   [[ $(sql -c 'SHOW server_version_num') == 18???? ]] || exit 1
-  [[ $(sql -c "SELECT max(version::int) FROM flyway_schema_history WHERE success") -ge 75 ]] || exit 1
+  [[ $(sql -c "SELECT max(version::int) FROM flyway_schema_history WHERE success") -ge 76 ]] || exit 1
   [[ $(sql -c "SELECT count(*) FROM pg_stat_ssl WHERE ssl AND version='TLSv1.3'") -gt 0 ]] || exit 1
   [[ $(sql -c "SELECT count(*) FROM app_user WHERE username='admin' AND user_handle='legacy-handle' AND password_hash='synthetic-hash'") == 1 ]] || exit 1
   [[ $(sql -c "SELECT count(*) FROM imported_message WHERE source_message_key='uid-1' AND destination_identity_key='destination' AND gmail_message_id='message'") == 1 ]] || exit 1

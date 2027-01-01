@@ -20,9 +20,11 @@ import dev.inboxbridge.persistence.SourceImapCheckpoint;
 import dev.inboxbridge.persistence.SourceImapCheckpointRepository;
 import dev.inboxbridge.persistence.SourcePollingState;
 import dev.inboxbridge.persistence.SourcePollingStateRepository;
+import dev.inboxbridge.service.mail.SourceMailboxConfigurationChanged;
 import jakarta.transaction.Transactional;
 
 class SourcePollingStateServiceTest {
+
 
     @Test
     void eligibilityStartsReadyWhenNoPriorStateExists() {
@@ -49,6 +51,21 @@ class SourcePollingStateServiceTest {
         assertEquals(Instant.parse("2026-03-26T12:03:00Z"), state.nextPollAt());
         assertEquals(0, state.consecutiveFailures());
         assertEquals(finishedAt, state.lastSuccessAt());
+    }
+
+    @Test
+    void firstUidCanBeAnchoredAtZero() {
+        var state = service();
+        state.recordImapCheckpoint("source", "destination", "INBOX", 7L, 0L, Instant.EPOCH);
+        assertEquals(0L, state.imapCheckpoint("source", "destination", "INBOX").orElseThrow().lastSeenUid());
+        assertTrue(state.imapCheckpoint("source", "other", "INBOX").isEmpty());
+    }
+
+    @Test
+    void retryDelayIsBoundedWithoutAbandonment() {
+        assertEquals(Duration.ofMinutes(4), MailRecoveryService.retryDelay(1));
+        assertEquals(Duration.ofMinutes(64), MailRecoveryService.retryDelay(5));
+        assertEquals(Duration.ofHours(6), MailRecoveryService.retryDelay(150));
     }
 
     @Test

@@ -35,6 +35,20 @@ import jakarta.mail.URLName;
 class MailSourceConnectionProbeServiceTest {
 
     @Test
+    void oauthProbesAcceptProviderEndpointsAndRejectHostChanges() {
+        for (var provider : List.of(InboxBridgeConfig.OAuthProvider.GOOGLE, InboxBridgeConfig.OAuthProvider.MICROSOFT)) {
+            var state = new ProbeStoreState();
+            state.folder("INBOX").setMessages(List.of(ProbeMessage.read("sample")));
+            var service = service(state, true);
+            String host = provider == InboxBridgeConfig.OAuthProvider.GOOGLE ? "imap.gmail.com" : "outlook.office365.com";
+            assertTrue(service.testConnection(MailSourceFetchServiceTest.oauthAccount(provider, host)).success());
+            var invalid = MailSourceFetchServiceTest.oauthAccount(provider, "other.example.test");
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> service.testConnection(invalid));
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> service.listFolders(invalid));
+        }
+    }
+
+    @Test
     void imapProbeAggregatesUnreadCountsAndMaterializesSampleMessage() {
         ProbeStoreState state = new ProbeStoreState();
         ProbeFolder inbox = state.folder("INBOX");
@@ -75,6 +89,15 @@ class MailSourceConnectionProbeServiceTest {
         assertEquals(Boolean.FALSE, result.unreadFilterSupported());
         assertEquals(Boolean.FALSE, result.unreadFilterValidated());
         assertTrue(result.message().contains("Server-side unread filtering is not supported for this protocol."));
+    }
+
+    @Test
+    void pop3ProbeOnlyReportsSampleMessageThatCouldBeDownloaded() {
+        ProbeStoreState state = new ProbeStoreState();
+        state.folder("INBOX").setMessages(List.of(ProbeMessage.read("pop-message")));
+
+        assertTrue(service(state, true).testConnection(runtimePop3Account(false)).sampleMessageMaterialized());
+        assertFalse(service(state, false).testConnection(runtimePop3Account(false)).sampleMessageMaterialized());
     }
 
     private static MailSourceConnectionProbeService service(ProbeStoreState state, boolean materializeMessages) {

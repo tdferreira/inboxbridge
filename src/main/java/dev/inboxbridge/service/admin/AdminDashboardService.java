@@ -222,8 +222,8 @@ public class AdminDashboardService {
             return null;
         }
         return switch (source.oauthProvider()) {
-            case MICROSOFT -> oAuthCredentialService.findMicrosoftCredential(source.id()).orElse(null);
-            case GOOGLE -> oAuthCredentialService.findGoogleCredential("source-google:" + source.id()).orElse(null);
+            case MICROSOFT -> oAuthCredentialService.findMicrosoftCredential(dev.inboxbridge.service.oauth.SourceGrant.system(source.id())).orElse(null);
+            case GOOGLE -> oAuthCredentialService.findGoogleCredential(dev.inboxbridge.service.oauth.SourceGrant.system(source.id())).orElse(null);
             default -> null;
         };
     }
