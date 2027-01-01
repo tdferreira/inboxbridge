@@ -46,7 +46,7 @@ Key design choices:
 - `src/theme/global.css` owns the small set of app-wide visual rules that truly need to span features.
 - `src/features/layout/components/SetupGuidePanel.jsx` gives users a first-run checklist inside the app itself.
 - the setup guide entries are clickable links that focus the corresponding working section
-- the setup guide uses neutral / green / red state styling to reflect pending, complete, and error conditions
+- the setup guide uses the active theme's neutral surface for pending steps, green for completed steps and red for errors. Keyboard focus uses the theme accent.
 - the setup guide auto-collapses once every tracked step is complete
 - once every tracked step is complete, the setup guide can also be hidden entirely and it automatically reappears if any requirement later becomes invalid again
 - `My InboxBridge` and `Administration` now keep separate quick-setup visibility preferences, and the `Preferences` dialog controls the guide for the currently selected workspace instead of one generic global toggle
