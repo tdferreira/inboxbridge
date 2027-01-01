@@ -5,12 +5,15 @@ import { translate } from '@/lib/i18n'
 import { applyDocumentTheme } from '@/lib/themePreferences'
 
 const t = (key, params) => translate('en', key, params)
+const themes = ['DARK_GREEN', 'DARK_BLUE', 'LIGHT_GREEN', 'LIGHT_BLUE']
 
 describe('SetupGuidePanel', () => {
-  it.each(['DARK_GREEN', 'DARK_BLUE', 'LIGHT_GREEN', 'LIGHT_BLUE'])('uses the %s surface and distinct step colors', (theme) => {
+  function renderThemedSteps(theme) {
     // Vitest stubs CSS imports, so load the actual theme and component rules.
     const themeStyles = readFileSync('src/theme/global.css', 'utf8')
+    // jsdom does not activate :hover on mouse events. Keep its specificity and the full cascade.
     const guideStyles = readFileSync(`${import.meta.dirname}/SetupGuidePanel.css`, 'utf8')
+      .replaceAll(':hover', '[data-hover]')
     applyDocumentTheme(theme)
     onTestFinished(() => {
       delete document.documentElement.dataset.theme
@@ -27,9 +30,37 @@ describe('SetupGuidePanel', () => {
       </>
     )
 
-    const styles = screen.getAllByRole('link').map((link) => getComputedStyle(link))
+    return screen.getAllByRole('link')
+  }
+
+  it.each(themes)('uses the %s surface and distinct step colors', (theme) => {
+    const styles = renderThemedSteps(theme).map((link) => getComputedStyle(link))
     expect(styles[0].backgroundColor).toBe(styles[0].getPropertyValue('--surface-soft'))
     expect(new Set(styles.map((style) => style.backgroundColor)).size).toBe(3)
+  })
+
+  it.each(themes)('preserves %s status colors on hover and shows the accent outline on keyboard focus', (theme) => {
+    const activeBorders = new Set()
+    for (const link of renderThemedSteps(theme)) {
+      const { backgroundColor, borderColor } = getComputedStyle(link)
+      link.dataset.hover = ''
+      const { backgroundColor: hoverBackground, borderColor: hoverBorder } = getComputedStyle(link)
+      expect(hoverBackground).toBe(backgroundColor)
+      expect(hoverBorder).not.toBe(borderColor)
+      activeBorders.add(hoverBorder)
+      delete link.dataset.hover
+
+      link.focus()
+      const focused = getComputedStyle(link)
+      expect(focused.backgroundColor).toBe(backgroundColor)
+      expect(focused.borderColor).toBe(hoverBorder)
+      expect(link).toHaveStyle({
+        outlineColor: focused.getPropertyValue('--accent'),
+        outlineStyle: 'solid',
+        outlineWidth: '2px'
+      })
+    }
+    expect(activeBorders.size).toBe(3)
   })
 
   it('renders role-aware bootstrap guidance and live setup status', () => {
