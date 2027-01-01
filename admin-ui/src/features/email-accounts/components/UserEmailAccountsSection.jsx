@@ -95,6 +95,7 @@ function UserEmailAccountsSection({
                 connectLoading={connectingEmailAccountId === fetcher.emailAccountId}
                 deleteLoading={deletingEmailAccountId === fetcher.emailAccountId}
                 fetcher={fetcher}
+                gmailLabelOptions={gmailLabelOptions}
                 liveSource={liveSourcesById.get(fetcher.emailAccountId) || null}
                 locale={locale}
                 livePollRunning={livePollRunning}

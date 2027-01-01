@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { authMethodLabel, effectiveEmailAccountStatus, formatDate, formatImportedSizeSummary, formatPollError, formatPollExecutionSummary, oauthProviderLabel, protocolLabel, statusLabel, statusTone, tokenStorageLabel } from '@/lib/formatters'
+import { describeFolderLabelMappings, gmailLabelName, sourceTitle } from '@/lib/gmailLabels'
 import { buildSourceEmailAccountTargetId } from '@/lib/sectionTargets'
 import { formatLiveProgressLabel, formatLiveProgressSummary, hasDeterminateLiveProgress, liveProgressPercent } from '@/lib/livePollProgress'
 import { buildSourceDiagnosticsAlerts } from '@/lib/sourceDiagnosticsAlerts'
@@ -92,6 +93,7 @@ function EmailAccountListItem({
   connectLoading = false,
   deleteLoading = false,
   fetcher,
+  gmailLabelOptions = [],
   liveSource = null,
   livePollRunning = false,
   locale,
@@ -114,6 +116,8 @@ function EmailAccountListItem({
 }) {
   const [expanded, setExpanded] = useState(false)
   const isEnvManaged = fetcher.managementSource === 'ENVIRONMENT'
+  // Env-managed sources can import into another mailbox, where the same label ID means another label.
+  const gmailLabels = isEnvManaged ? [] : gmailLabelOptions
   const oauthConnected = fetcher.authMethod === 'OAUTH2' && fetcher.oauthConnected === true
   const canConnectOAuth = fetcher.canConnectOAuth ?? fetcher.canConnectMicrosoft ?? false
   const handleConnectOAuth = onConnectOAuth || ((emailAccountId) => onConnectMicrosoft?.(emailAccountId))
@@ -144,7 +148,7 @@ function EmailAccountListItem({
         <button className="fetcher-list-item-main" onClick={toggleExpanded} type="button">
           <div>
             <div className="fetcher-list-item-title-row">
-              <strong>{fetcher.customLabel || fetcher.emailAccountId}</strong>
+              <strong>{sourceTitle(fetcher.emailAccountId, fetcher.customLabel, gmailLabels)}</strong>
               {isEnvManaged ? <span className="status-pill tone-neutral">{t('emailAccounts.envManagedBadge')}</span> : null}
             </div>
             <div className="section-copy">
@@ -259,8 +263,8 @@ function EmailAccountListItem({
             <div><dt>{t('emailAccount.lastImport')}</dt><dd>{formatDate(fetcher.lastImportedAt, locale)}</dd></div>
             <div><dt>{t('emailAccount.folder')}</dt><dd>{fetcher.folder || 'INBOX'}</dd></div>
             <div><dt>{t('emailAccounts.fetchMode')}</dt><dd>{t(`emailAccounts.fetchMode.${(fetcher.fetchMode || 'POLLING').toLowerCase()}`)}</dd></div>
-            <div><dt>{t('emailAccount.customLabel')}</dt><dd>{fetcher.customLabel || t('users.notSet')}</dd></div>
-            <div><dt>{t('emailAccount.folderLabelMappings')}</dt><dd>{fetcher.folderLabelMappings || t('users.notSet')}</dd></div>
+            <div><dt>{t('emailAccount.customLabel')}</dt><dd>{gmailLabelName(fetcher.customLabel, gmailLabels) || t('users.notSet')}</dd></div>
+            <div><dt>{t('emailAccount.folderLabelMappings')}</dt><dd>{describeFolderLabelMappings(fetcher.folderLabelMappings, gmailLabels) || t('users.notSet')}</dd></div>
             <div><dt>{t('emailAccount.spamJunkStrategy')}</dt><dd>{describeSpamJunkStrategy(fetcher, t)}</dd></div>
             <div><dt>{t('emailAccount.spamJunkSourceFolder')}</dt><dd>{fetcher.spamJunkSourceFolder || t('users.notSet')}</dd></div>
             <div><dt>{t('emailAccount.markReadAfterPoll')}</dt><dd>{fetcher.markReadAfterPoll ? t('common.yes') : t('common.no')}</dd></div>

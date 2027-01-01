@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { apiErrorText } from '@/lib/api'
 import { isOauthRevokedError } from '@/lib/formatters'
+import { usesPickedGmailLabel } from '@/lib/gmailLabels'
 import { pollErrorNotification, translatedNotification } from '@/lib/notifications'
 import { buildSourceEmailAccountTargetId, extractSourceEmailAccountId } from '@/lib/sectionTargets'
 import { applyEmailAccountPreset, DEFAULT_EMAIL_ACCOUNT_FORM, normalizeEmailAccountForm } from '@/lib/sourceEmailAccountForm'
@@ -147,8 +148,8 @@ export function useEmailAccountsController({
   const [emailAccountFolders, setEmailAccountFolders] = useState([])
   const [emailAccountFoldersLoading, setEmailAccountFoldersLoading] = useState(false)
   const [emailAccountFolderLoadError, setEmailAccountFolderLoadError] = useState('')
-  const [gmailLabelOptions, setGmailLabelOptions] = useState([])
-  const [gmailLabelOptionsLoading, setGmailLabelOptionsLoading] = useState(false)
+  const [loadedGmailLabels, setLoadedGmailLabels] = useState({ mailbox: null, labels: [] })
+  const [gmailLabelsLoadingFor, setGmailLabelsLoadingFor] = useState(null)
   const [emailAccountTestResult, setEmailAccountTestResult] = useState(null)
   const [userEmailAccounts, setUserEmailAccounts] = useState([])
   const [expandedFetcherLoadingId, setExpandedFetcherLoadingId] = useState(null)
@@ -241,6 +242,18 @@ export function useEmailAccountsController({
     : false
   const destinationProvider = destinationMeta?.provider || destinationConfig?.provider || null
   const destinationSupportsGmailLabels = destinationProvider === 'GMAIL_API'
+  // Loaded labels belong to one signed-in user and one linked Gmail account, and are never shown for another.
+  const gmailLabelMailbox = destinationSupportsGmailLabels && sessionUsername
+    ? JSON.stringify([sessionUsername, destinationMeta?.linked ?? null])
+    : null
+  const gmailLabelMailboxRef = useRef(gmailLabelMailbox)
+  gmailLabelMailboxRef.current = gmailLabelMailbox
+  const gmailLabelOptions = useMemo(
+    () => loadedGmailLabels.mailbox === gmailLabelMailbox ? loadedGmailLabels.labels : [],
+    [gmailLabelMailbox, loadedGmailLabels]
+  )
+  const gmailLabelOptionsLoading = gmailLabelMailbox !== null && gmailLabelsLoadingFor === gmailLabelMailbox
+  const sourceListNeedsGmailLabels = userEmailAccounts.some(usesPickedGmailLabel)
 
   function applyLoadedEmailAccounts(emailAccountsPayload, adminEmailAccounts = []) {
     const nextUserEmailAccounts = Array.isArray(emailAccountsPayload)
@@ -322,8 +335,6 @@ export function useEmailAccountsController({
   function closeFetcherDialog() {
     setEmailAccountFolders([])
     setEmailAccountFolderLoadError('')
-    setGmailLabelOptions([])
-    setGmailLabelOptionsLoading(false)
     setEmailAccountTestResult(null)
     folderFetchSuccessSignatureRef.current = ''
     folderFetchAttemptRef.current = { signature: '', startedAt: 0 }
@@ -331,10 +342,11 @@ export function useEmailAccountsController({
   }
 
   async function loadGmailLabelOptions() {
-    if (gmailLabelOptionsLoading || gmailLabelOptions.length > 0) {
+    if (gmailLabelOptionsLoading) {
       return gmailLabelOptions
     }
-    setGmailLabelOptionsLoading(true)
+    const mailbox = gmailLabelMailbox
+    setGmailLabelsLoadingFor(mailbox)
     try {
       const response = await fetch('/api/app/destination-config/gmail-labels')
       if (!response.ok) {
@@ -342,13 +354,14 @@ export function useEmailAccountsController({
       }
       const payload = await response.json()
       const labels = Array.isArray(payload) ? payload : []
-      setGmailLabelOptions(labels)
+      if (gmailLabelMailboxRef.current === mailbox) {
+        setLoadedGmailLabels({ mailbox, labels })
+      }
       return labels
     } catch {
-      setGmailLabelOptions([])
-      return []
+      return gmailLabelOptions
     } finally {
-      setGmailLabelOptionsLoading(false)
+      setGmailLabelsLoadingFor((current) => current === mailbox ? null : current)
     }
   }
 
@@ -954,11 +967,18 @@ export function useEmailAccountsController({
   }, [emailAccountForm.originalEmailAccountId, emailAccountForm.protocol, showFetcherDialog])
 
   useEffect(() => {
-    if (!showFetcherDialog || !destinationSupportsGmailLabels) {
+    if (!showFetcherDialog || !gmailLabelMailbox) {
       return
     }
     loadGmailLabelOptions().catch(() => {})
-  }, [destinationSupportsGmailLabels, showFetcherDialog])
+  }, [gmailLabelMailbox, showFetcherDialog])
+
+  useEffect(() => {
+    if (!sourceListNeedsGmailLabels || !gmailLabelMailbox || gmailLabelOptions.length > 0) {
+      return
+    }
+    loadGmailLabelOptions().catch(() => {})
+  }, [gmailLabelMailbox, sourceListNeedsGmailLabels])
 
   return {
     applyEmailAccountPreset: applyEmailAccountPresetSelection,
