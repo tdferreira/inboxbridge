@@ -128,6 +128,17 @@ class ContainerReleaseTests(unittest.TestCase):
                 for line in configs:
                     self.assertIn(' --chmod=0444 ', line)
 
+    def test_release_checks_both_ingress_modes_as_the_runtime_user(self):
+        image = (ROOT / 'docker/release/Dockerfile.frontend').read_text()
+        # The file mode alone does not grant search permission on the parent.
+        directory = '/etc/nginx/inboxbridge'
+        for config in ('internal-tls.conf', 'proxy.conf.template'):
+            path = f'{directory}/{config}'
+            self.assertLess(image.index(f' {path}'), image.index(f'chmod 0555 {directory}'))
+            self.assertLess(image.index(f'chmod 0555 {directory}'), image.index('USER 101:101'))
+            self.assertLess(image.index('USER 101:101'), image.index(f'test -r {path}'))
+            self.assertIn(f'test ! -w {path}', image)
+
     def test_ingress_reports_only_known_negotiated_key_exchanges(self):
         tls = (ROOT / 'admin-ui/nginx.conf').read_text()
         proxy = (ROOT / 'docker/release/ingress/default.conf.template').read_text()
