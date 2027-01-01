@@ -17,6 +17,8 @@ function DestinationMailboxDialog({
   destinationFolders = [],
   destinationFoldersLoading = false,
   destinationMeta,
+  googleAvailable,
+  isAdmin,
   onLoadFolders,
   oauthLoading = false,
   onClose,
@@ -67,7 +69,7 @@ function DestinationMailboxDialog({
   const isDirty = JSON.stringify(initialConfig) !== JSON.stringify(resolvedDestinationConfig)
   const canLaunchOAuth = isGmailProvider || usesMicrosoftOAuth
   const showUnlinkButton = Boolean(destinationMeta?.linked) && savedProvider === provider
-  const canSaveAndAuthenticate = isGmailProvider || (
+  const canSaveAndAuthenticate = isGmailProvider ? Boolean(googleAvailable) : (
     Boolean(resolvedDestinationConfig.host?.trim())
     && Boolean(resolvedDestinationConfig.username?.trim())
     && Boolean(resolvedDestinationConfig.folder?.trim())
@@ -255,7 +257,19 @@ function DestinationMailboxDialog({
         {isGmailProvider ? (
           <div className="full muted-box">
             <strong>{t('destination.gmailPendingTitle')}</strong><br />
-            {t('destination.gmailPendingBody')}
+            {googleAvailable ? t('destination.gmailPendingBody') : (
+              <span role="alert">
+                {t('destination.gmailAdminRequired')}
+                {isAdmin ? (
+                  <>
+                    <br />
+                    <strong>{t('workspace.admin')} → {t('system.oauthAppsSectionTitle')} → {t('system.oauthGoogleTitle')}</strong>
+                    <br />
+                    {t('system.googleClientId')} / {t('system.googleClientSecret')}
+                  </>
+                ) : null}
+              </span>
+            )}
           </div>
         ) : (
           <>

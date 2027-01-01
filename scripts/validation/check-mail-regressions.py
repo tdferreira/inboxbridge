@@ -3,9 +3,30 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 REQUIRED = {
+    'service.oauth.SystemOAuthAppSettingsServiceTest': ['placeholderClientIsNotPresentedAsConfigured'],
+    'service.oauth.UserGmailConfigServiceTest': [
+        'googleProfileFallsBackToSharedClientWhenUserSpecificSecretsMissing',
+        'redirectAloneIsInsufficientAndPersonalClientsWorkBeforeFirstConsent',
+    ],
+    'service.user.UserMailDestinationConfigServiceTest': [
+        'missingGoogleClientPreservesLinkedMicrosoftDestination',
+        'viewForUserDoesNotReportGmailAsConnectedWhenOnlySharedClientExists',
+    ],
+    'web.oauth.GoogleOAuthResourceTest': ['startSelfExplainsMissingClientBeforeContactingGoogle'],
     'service.admin.AppUserServiceTest': ['deleteUserTellsOtherServicesThatTheMailboxesAreGone'],
     'service.oauth.OAuthCredentialServiceTest': [
         'retiringLegacySourceCredentialsPreservesDestinationsAndScopedKeys',
+        'expiredGoogleSourceRefreshesOnlyItsOwnGrantAndReusesTheNewAccessToken',
+    ],
+    'service.mail.MailSourceConnectionServiceTest': [
+        'runtimeGoogleOAuthRetriesOnceAndClearsCachedToken',
+        'runtimeMicrosoftOAuthRetriesOnceAndInvalidatesCachedToken',
+    ],
+    'service.mail.ImapIdleWatchServiceGreenMailIntegrationTest': [
+        'idleWatcherQueuesAndRunsAnIdleTriggeredPollWhenNewMailArrives',
+        'idleWatcherQueuesAndRunsAnIdleTriggeredPollWhenMultipartMailWithAttachmentArrives',
+        'reconnectQueuesCatchUpForMailDeliveredWhileTheServerWasDown',
+        'renewalEndsAndReissuesIdleWithoutReopeningTheFolder',
     ],
     'service.oauth.SourceGrantTest': [
         'workersRequireCurrentOwnerBeforeReadingEitherProvidersCredentials',
@@ -21,6 +42,7 @@ REQUIRED = {
         'failedOauthValidationLeavesPendingOauthSourceDisabled',
     ],
     'web.PostgresAuthenticatedEndpointsQuarkusTest': [
+        'missingGmailClientCannotReplaceAnExistingDestination',
         'unrelatedUserCannotPreviewOrRetryAnotherMailbox', 'encryptedGrantsAreOwnerBoundOnWorkersAndRemovedOnDeletion',
     ],
     'service.mail.MailSourceFetchServiceTest': ['oauthFetchAllowsSupportedProvidersAndRejectsOtherEndpoints'],
@@ -79,6 +101,8 @@ REQUIRED = {
     ],
     'service.polling.PostgresIdleSchedulerQuarkusTest': ['migratedDatabasePersistsAndIsolatesRecovery'],
     'service.polling.PollingServiceGreenMailIntegrationTest': [
+        'idleNotificationDeliversNewAttachmentExactlyOnceAfterInitialCatchUp',
+        'silentOpenWatchTimesOutReconnectsAndImportsMissedMailExactlyOnce',
         'messageIdMatchAloneCannotDeleteDifferentContent',
         'multiFolderImapPollingTracksIndependentPerFolderCheckpointsAndDedupeScopes',
         'messageThatFailsAfterHigherUidWasImportedIsRetriedOnNextPoll',

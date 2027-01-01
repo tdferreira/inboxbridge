@@ -63,7 +63,7 @@ public class GoogleOAuthResource {
     public Response startSelf(@QueryParam("lang") String language) {
         GoogleOAuthService.GoogleOAuthProfile profile = userGmailConfigService.googleProfileForUser(currentUserContext.user().id)
                 .orElseThrow(() -> new jakarta.ws.rs.BadRequestException(
-                        "Configure your Gmail redirect URI or a shared Google OAuth client before starting Google OAuth."));
+                        UserGmailConfigService.GOOGLE_CLIENT_REQUIRED));
         return Response.seeOther(java.net.URI.create(
                 googleOAuthService.buildAuthorizationUrlWithState(profile, "User Gmail account", language))).build();
     }

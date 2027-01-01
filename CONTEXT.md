@@ -341,8 +341,10 @@ System polling behavior:
 - retries identify IMAP messages by folder, UIDVALIDITY and UID, and POP3 messages by UIDL. Check the end of the IMAP body even when the reported length matches. Reject ambiguous replies and empty bodies. Downloads are limited to 32 MiB each and 64 MiB retained per source
 - unreadable messages remain at the source. Persist pending identities in the same transaction as the discovery cursor and keep retrying with backoff. No retry count authorizes abandoning or deleting mail
 - standalone polling uses SourceCheckpointProgress to advance only over finished messages in mailbox order. Production uses MailRecoveryService to retain outstanding work across restarts
+- A Gmail destination needs a complete shared or personal OAuth client before first consent. Keep this check separate from linked status and guard destination changes before unlinking the previous provider.
 - source OAuth credentials are bound to a saved account and endpoint. Legacy source-ID grants need reconnection. Keep destination credentials separate and reject foreign or reserved IDs before a connection probe
 - the recovery and IDLE changes adapt Michiel's contributions (@mickeybyte, #140 and #141), including the loopback IMAP fault proxy and regression tests
+- CI and release require GreenMail coverage for IDLE notifications, reconnects and attachment integrity after replay. Test expired Google source grants separately with a simulated token response and the real credential encryption service.
 - Microsoft IMAP/POP connects now retry once with a freshly refreshed access token if Outlook rejects the cached token as invalid before its stored expiry time
 - busy poll results now include metadata about the currently running trigger/source so the UI does not only show a generic `A poll is already running` message
 - floating notifications now use compact icon-only copy actions with tooltip text and increase opacity on hover so long payloads stay readable without taking extra horizontal space

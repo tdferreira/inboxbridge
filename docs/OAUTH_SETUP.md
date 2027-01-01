@@ -54,6 +54,19 @@ flow may require mailbox-read scopes separately because it is authenticating a
 different Google account for reading, not the destination Gmail account for
 importing.
 
+### Gmail destination setup on a new installation
+
+Before selecting **Save and Authenticate**, open **Administration → OAuth Apps → Google OAuth**
+on the same installation. Save the web client ID and its matching secret.
+A callback URL alone cannot start consent. The client must be available before
+switching away from an existing destination. No refresh token is needed for
+first consent. A user with a complete personal client can still connect.
+
+Copy the displayed redirect URI to Google Cloud exactly, including the port.
+Each isolated development project has its own settings and database. A
+missing-client error on InboxBridge occurs before the browser visits Google,
+whereas Google reports a mismatched callback as `redirect_uri_mismatch`.
+
 ### Google Cloud checklist with direct links
 
 1. Open [Google Cloud project creation](https://console.cloud.google.com/projectcreate) and create or choose the project that should own the InboxBridge OAuth client.

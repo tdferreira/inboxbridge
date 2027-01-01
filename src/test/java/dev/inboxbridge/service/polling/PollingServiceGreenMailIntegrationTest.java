@@ -1,6 +1,8 @@
 package dev.inboxbridge.service.polling;
 
 import dev.inboxbridge.service.destination.*;
+import dev.inboxbridge.service.mail.AcceleratedIdleWatcher;
+import dev.inboxbridge.service.mail.ImapIdleHealthService;
 import dev.inboxbridge.service.mail.MailSessionFactory;
 import dev.inboxbridge.service.mail.MailSourceClient;
 import dev.inboxbridge.service.mail.MailSourceClient.MailboxCountProbe;
@@ -1440,6 +1442,56 @@ class PollingServiceGreenMailIntegrationTest {
         assertEquals(0, second.getImported());
         assertEquals(1, history.importedMessages.size());
         assertEquals(1, listSubjects(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD, DESTINATION_FOLDER).size());
+    }
+
+    @Test
+    void idleNotificationDeliversNewAttachmentExactlyOnceAfterInitialCatchUp() throws Exception {
+        var account = runtimeAccountWithFetchMode(SourceFetchMode.IDLE);
+        var pipeline = checkpointingPollService(account);
+        var health = new ImapIdleHealthService();
+        var deliveries = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        pipeline.sourcePollEventService = new SourcePollEventService() {
+            @Override
+            public void record(String sourceId, String trigger, Instant startedAt, Instant finishedAt, int fetched,
+                    int imported, long importedBytes, int duplicates, int spamJunkMessageCount, String actorUsername,
+                    String executionSurface, String error, PollDecisionSnapshot decisionSnapshot) {
+                if (imported > 0) deliveries.add(trigger);
+            }
+        };
+        try (var watcher = new AcceleratedIdleWatcher(pipeline.runtimeEmailAccountService, pipeline, health)) {
+            watcher.refresh();
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (!health.isHealthy(account.id()) && System.nanoTime() < deadline) Thread.sleep(20);
+            assertTrue(health.isHealthy(account.id()), "IMAP watcher did not connect");
+            // Drain the initial connection event before delivery so it cannot stand in for a notification.
+            watcher.drain();
+            assertTrue(deliveries.isEmpty());
+
+            byte[] attachment = new byte[40_000];
+            new Random(42).nextBytes(attachment);
+            appendMessageWithAttachment(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "idle-attachment",
+                    "New mail", "<idle-attachment@example.test>", "sample.bin", "application/octet-stream", attachment);
+            deadline = System.nanoTime() + Duration.ofSeconds(12).toNanos();
+            while (deliveries.isEmpty() && System.nanoTime() < deadline) {
+                watcher.drain();
+                if (deliveries.isEmpty()) Thread.sleep(20);
+            }
+            assertEquals(List.of("idle-source"), deliveries);
+            watcher.drain();
+            var replay = pipeline.runIdleCatchUpForSource(account);
+            assertTrue(replay.getErrorDetails().isEmpty());
+            assertEquals(0, replay.getImported());
+            assertEquals(List.of("idle-attachment"), importedSubjects());
+            assertEquals(List.of("idle-attachment"), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
+            byte[] raw = readRawMessage(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD,
+                    DESTINATION_FOLDER, "idle-attachment");
+            var message = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(raw));
+            var parts = (Multipart) message.getContent();
+            assertEquals(2, parts.getCount());
+            try (var received = parts.getBodyPart(1).getInputStream()) {
+                assertArrayEquals(attachment, received.readAllBytes());
+            }
+        }
     }
 
     @Test

@@ -684,6 +684,30 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
     }
 
     @Test
+    void missingGmailClientCannotReplaceAnExistingDestination() {
+        var fixture = QuarkusTransaction.requiringNew().call(this::seedConfiguredMailboxUser);
+        var session = loginBrowser(fixture.username(), fixture.password());
+
+        given().redirects().follow(false).cookie(SESSION_COOKIE, session.sessionToken())
+                .when().get("/api/google-oauth/start/self?lang=en")
+                .then().statusCode(400)
+                .body("message", containsString("Client ID and Client Secret"));
+        given().cookie(SESSION_COOKIE, session.sessionToken())
+                .cookie(CSRF_COOKIE, session.csrfToken()).header(CSRF_HEADER, session.csrfToken())
+                .contentType("application/json").body(Map.of("provider", "GMAIL_API"))
+                .when().put("/api/app/destination-config")
+                .then().statusCode(400)
+                .body("message", containsString("Administration > OAuth Apps"));
+        given().cookie(SESSION_COOKIE, session.sessionToken())
+                .when().get("/api/app/destination-config")
+                .then().statusCode(200)
+                .body("googleAuthorizationAvailable", equalTo(false))
+                .body("provider", equalTo("GENERIC_IMAP"))
+                .body("passwordConfigured", equalTo(true))
+                .body("folder", equalTo("Archive/InboxBridge"));
+    }
+
+    @Test
     void destinationAndEmailAccountEndpointsReadPersistedPostgresConfiguration() {
         ConfiguredMailboxUserFixture fixture = QuarkusTransaction.requiringNew().call(this::seedConfiguredMailboxUser);
         BrowserSession session = loginBrowser(fixture.username(), fixture.password());
