@@ -243,7 +243,7 @@ System polling behavior:
 - env-managed system source email accounts use the global effective settings, while DB-managed user source email accounts use the owning user's effective settings
 - source-level overrides take precedence over both per-user and global polling settings
 - each IMAP source account now also chooses its own fetch mode: `POLLING` or `IDLE`
-- scheduler-triggered batch runs include `IDLE` sources for periodic safety polling by default; a separate background watcher also queues those sources into the normal import pipeline when new mail arrives
+- scheduler-triggered batch runs include `IDLE` sources for periodic safety polling by default, and to retry a failed or incomplete import once its cooldown or poll interval has passed; a separate background watcher also queues those sources into the normal import pipeline when new mail arrives
 - the admin UI now splits polling into admin-only `Global Poller Settings` and user-scoped `My Poller Settings`
 - `Global Poller Settings` now focuses on effective deployment-wide polling controls, while a separate `Global Statistics` section shows deployment-wide analytics across all users
 - `Global Poller Settings` now keeps only the effective summary in-page and opens a dedicated modal dialog for editing the deployment-wide overrides
@@ -261,6 +261,7 @@ System polling behavior:
 - the per-source `Run Poll Now` action still triggers an immediate one-off sync even when the source uses `IMAP IDLE`; scheduler polling remains skipped for that source while the watcher is active
 - when a realtime IMAP IDLE activation arrives while a scheduler batch is already running, InboxBridge can now run that single-source `idle-source` import alongside the scheduler batch instead of re-queueing it until the whole scheduler run finishes; other busy states still keep the normal `poll_busy` behavior
 - IMAP IDLE sources now also maintain watcher-health state so the scheduler can temporarily fall back to batch polling if an IDLE watcher stays disconnected beyond the normal reconnect window; once the watcher reconnects, the source automatically returns to pure IDLE-driven ingestion
+- SourceLoginGuard coordinates refused IMAP logins across folders and polling for each account. Keep temporary server outages separate from authentication and rate limits
 - all polling statistics charts now expose a `Custom` date-time range flow that opens a modal dialog, requires a `from` value, and defaults `to` to the current time when it is omitted
 - polling statistics now bucket and label hourly/daily timelines in the requesting browser's IANA timezone via the `X-InboxBridge-Timezone` header instead of forcing UTC, so the same shared instance can show truthful local-hour charts to admins and users in different regions
 - that stats timezone header is now sourced from the signed-in user's effective timezone preference rather than blindly from the raw browser timezone; auto mode follows the current browser zone, while manual mode pins chart buckets to the account's chosen IANA timezone across devices
@@ -337,7 +338,13 @@ System polling behavior:
 - when single-user mode is active, the `/remote` source cards now hide the owner pill and owner details entirely because every visible source belongs to the only active account
 - the main authenticated admin-ui browser session now mirrors that hardening model for unsafe `/api/...` writes, using a separate non-HTTP-only CSRF cookie plus matching `X-InboxBridge-CSRF` header validation and same-origin checks in the auth/admin request filters instead of relying only on `SameSite=Strict`
 - API responses now also add stricter browser-facing headers such as `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `no-store` cache control, HTTPS-only HSTS, and `X-Accel-Buffering: no` for SSE polling endpoints so live streams are less likely to leak through caches or be buffered by reverse proxies
-- IMAP raw-message materialization now retries once after a `FolderClosedException` by reopening the folder and reacquiring the message before the whole fetch attempt is treated as failed
+- retries identify IMAP messages by folder, UIDVALIDITY and UID, and POP3 messages by UIDL. Check the end of the IMAP body even when the reported length matches. Reject ambiguous replies and empty bodies. Downloads are limited to 32 MiB each and 64 MiB retained per source
+- unreadable messages remain at the source. Persist pending identities in the same transaction as the discovery cursor and keep retrying with backoff. No retry count authorizes abandoning or deleting mail
+- standalone polling uses SourceCheckpointProgress to advance only over finished messages in mailbox order. Production uses MailRecoveryService to retain outstanding work across restarts
+- A Gmail destination needs a complete shared or personal OAuth client before first consent. Keep this check separate from linked status and guard destination changes before unlinking the previous provider.
+- source OAuth credentials are bound to a saved account and endpoint. Legacy source-ID grants need reconnection. Keep destination credentials separate and reject foreign or reserved IDs before a connection probe
+- the recovery and IDLE changes adapt Michiel's contributions (@mickeybyte, #140 and #141), including the loopback IMAP fault proxy and regression tests
+- CI and release require GreenMail coverage for IDLE notifications, reconnects and attachment integrity after replay. Test expired Google source grants separately with a simulated token response and the real credential encryption service.
 - Microsoft IMAP/POP connects now retry once with a freshly refreshed access token if Outlook rejects the cached token as invalid before its stored expiry time
 - busy poll results now include metadata about the currently running trigger/source so the UI does not only show a generic `A poll is already running` message
 - floating notifications now use compact icon-only copy actions with tooltip text and increase opacity on hover so long payloads stay readable without taking extra horizontal space
@@ -1345,6 +1352,7 @@ Current live config issue in this workspace:
 - Live polling start notifications should come from the SSE/live-event pipeline rather than being duplicated by optimistic frontend toasts; broad user/admin runs keep their final API result notifications, but the transient `live poll finished` toast is intentionally suppressed, and global completion copy should explicitly say that the global poll finished.
 - On mobile account security surfaces, passkey cards should render `discoverable`, `backup eligible`, and `backed up` as separate metadata rows for readability instead of a single wrapped line.
 - Language selection, layout persistence, and reset-layout controls now live in a dedicated preferences modal opened from the header instead of an always-visible inline selector.
+- Frontend images explicitly copy public Nginx configuration as read-only (0444) so UID 101 can start even when a private checkout uses umask 077. Keep TLS private keys in the separate runtime mounts.
 - The admin UI now enforces HTTPS both through nginx (`80 -> 443`) and with a frontend-side upgrade guard if the app is ever served over plain HTTP by another deployment path.
 - The header `Security` action now opens the password, passkey, and session tools in a dedicated modal with separate tabs, instead of rendering both tools inline in the page.
 - The new `Sessions` tab shows recent successful sign-ins, active sessions, the login method used, and sign-out actions for one other session or all other sessions for the current account.

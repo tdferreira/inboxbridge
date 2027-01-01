@@ -1,6 +1,13 @@
 import { buildSourceDiagnosticsAlerts } from './sourceDiagnosticsAlerts'
 
 describe('buildSourceDiagnosticsAlerts', () => {
+  it('shows only a pending count and clears it after recovery', () => {
+    expect(buildSourceDiagnosticsAlerts({ diagnostics: { pendingMessages: 2 } })).toEqual([
+      { code: 'pendingMessages', params: { count: 2 } }
+    ])
+    expect(buildSourceDiagnosticsAlerts({ diagnostics: { pendingMessages: 0 } })).toEqual([])
+  })
+
   it('flags disconnected IMAP IDLE watchers, cooldown loops, and widened throttles', () => {
     const alerts = buildSourceDiagnosticsAlerts({
       fetchMode: 'IDLE',

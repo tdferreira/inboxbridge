@@ -110,6 +110,33 @@ describe('DestinationMailboxSection', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })
 
+  it.each([true, false])('blocks missing Google clients before saving (admin %s)', (isAdmin) => {
+    const { props } = renderSection({
+      isAdmin,
+      destinationMeta: { provider: 'GMAIL_API', googleAuthorizationAvailable: false, sharedGoogleClientConfigured: false }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Destination Mailbox' }))
+    const dialog = within(screen.getByRole('dialog'))
+    const warning = dialog.getByRole('alert')
+    expect(warning).toHaveTextContent('An admin still needs to configure')
+    expect(warning.textContent.includes('Administration → OAuth Apps → Google OAuth')).toBe(isAdmin)
+    const authenticate = dialog.getByRole('button', { name: 'Save and Authenticate' })
+    expect(authenticate).toBeDisabled()
+    fireEvent.click(authenticate)
+    expect(props.onSaveAndAuthenticate).not.toHaveBeenCalled()
+  })
+
+  it('allows an existing personal Google client without shared settings or prior consent', () => {
+    const { props } = renderSection({
+      destinationMeta: { provider: 'GMAIL_API', googleAuthorizationAvailable: true, sharedGoogleClientConfigured: false }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Destination Mailbox' }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(dialog.getByRole('button', { name: 'Save and Authenticate' }))
+    expect(props.onSaveAndAuthenticate).toHaveBeenCalledOnce()
+  })
+
   it('shows Gmail as an authenticate-only destination flow inside the modal', () => {
     renderSection({
       destinationConfig: {

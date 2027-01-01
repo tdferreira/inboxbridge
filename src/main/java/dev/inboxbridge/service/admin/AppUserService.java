@@ -25,10 +25,12 @@ import dev.inboxbridge.persistence.UserPollingSettingRepository;
 import dev.inboxbridge.persistence.UserUiPreferenceRepository;
 import dev.inboxbridge.service.auth.PasswordHashService;
 import dev.inboxbridge.service.auth.UserSessionService;
+import dev.inboxbridge.service.mail.SourceMailboxConfigurationChanged;
 import dev.inboxbridge.service.oauth.OAuthCredentialService;
 import dev.inboxbridge.service.user.UserMailDestinationConfigService;
 import io.quarkus.runtime.StartupEvent;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -66,6 +68,8 @@ public class AppUserService {
     UserUiPreferenceRepository userUiPreferenceRepository;
 
     @Inject
+    dev.inboxbridge.service.polling.MailRecoveryService recovery;
+    @Inject
     OAuthCredentialService oAuthCredentialService;
 
     @Inject
@@ -88,6 +92,9 @@ public class AppUserService {
 
     @Inject
     UserMailDestinationConfigService userMailDestinationConfigService;
+
+    @Inject
+    Event<SourceMailboxConfigurationChanged> sourceMailboxConfigurationChangedEvent;
 
     void onStartup(@Observes StartupEvent event) {
         ensureBootstrapAdmin();
@@ -374,17 +381,27 @@ public class AppUserService {
     }
 
     private void deleteOwnedData(AppUser user) {
-        List<String> emailAccountIds = userEmailAccountRepository.listByUserId(user.id).stream()
+        var accounts = userEmailAccountRepository.listByUserId(user.id);
+        List<String> emailAccountIds = accounts.stream()
                 .map(bridge -> bridge.emailAccountId)
                 .toList();
 
         if (!emailAccountIds.isEmpty()) {
+            if (recovery != null) emailAccountIds.forEach(recovery::remove);
             sourcePollingSettingRepository.deleteBySourceIds(emailAccountIds);
             sourcePollingStateRepository.deleteBySourceIds(emailAccountIds);
             sourceImapCheckpointRepository.deleteBySourceIds(emailAccountIds);
             sourcePollEventRepository.deleteBySourceIds(emailAccountIds);
+            if (sourceMailboxConfigurationChangedEvent != null) {
+                emailAccountIds.forEach(sourceId -> sourceMailboxConfigurationChangedEvent.fire(new SourceMailboxConfigurationChanged(sourceId)));
+            }
             importedMessageRepository.deleteBySourceAccountIds(emailAccountIds);
-            oAuthCredentialService.deleteMicrosoftCredentials(emailAccountIds);
+            List<String> grants = accounts.stream().filter(account -> account.id != null && account.userId != null)
+                    .map(dev.inboxbridge.service.oauth.SourceGrant::subject).toList();
+            oAuthCredentialService.deleteGoogleCredentials(grants);
+            oAuthCredentialService.deleteMicrosoftCredentials(grants);
+            oAuthCredentialService.deleteMicrosoftCredentials(emailAccountIds.stream()
+                    .filter(id -> !id.startsWith("destination-microsoft:") && id.length() <= 120).toList());
             oAuthCredentialService.deleteGoogleCredentials(emailAccountIds.stream().map(emailAccountId -> "source-google:" + emailAccountId).toList());
         }
 

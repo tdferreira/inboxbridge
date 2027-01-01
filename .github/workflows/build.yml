@@ -130,6 +130,9 @@ jobs:
       - name: Run backend tests
         run: mvn -q -Dit.test='*QuarkusIT' verify
 
+      - name: Require mail regression results
+        run: python3 scripts/validation/check-mail-regressions.py
+
       - name: Rehearse released database schemas and PostgreSQL restore
         run: mvn -q -Dtest.inboxbridge.postgres.image=postgres:18.7 -Dtest.inboxbridge.legacyDump="$RUNNER_TEMP/released.dump" -Dtest='Postgres*QuarkusTest,AdminSecretManagementTransitQuarkusTest,PostgresUpgradeTest' test
 

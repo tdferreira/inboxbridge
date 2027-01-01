@@ -28,7 +28,7 @@ public class MailSourceCheckpointSelector {
             boolean unreadOnly,
             int fetchWindow,
             Folder folder) throws MessagingException {
-        Message[] checkpointMessages = selectMessagesFromCheckpoint(folder, checkpoint, unreadOnly);
+        Message[] checkpointMessages = selectMessagesFromCheckpoint(folder, checkpoint, unreadOnly, fetchWindow);
         if (checkpointMessages != null) {
             return checkpointMessages;
         }
@@ -41,7 +41,7 @@ public class MailSourceCheckpointSelector {
             Optional<String> checkpoint,
             int fetchWindow,
             Folder folder) throws MessagingException {
-        Message[] checkpointMessages = selectMessagesFromPopCheckpoint(folder, checkpoint);
+        Message[] checkpointMessages = selectMessagesFromPopCheckpoint(folder, checkpoint, fetchWindow);
         if (checkpointMessages != null) {
             return checkpointMessages;
         }
@@ -51,7 +51,7 @@ public class MailSourceCheckpointSelector {
     private Message[] selectMessagesFromCheckpoint(
             Folder folder,
             Optional<ImapCheckpoint> checkpoint,
-            boolean unreadOnly) throws MessagingException {
+            boolean unreadOnly, int fetchWindow) throws MessagingException {
         if (checkpoint.isEmpty()) {
             return null;
         }
@@ -66,7 +66,21 @@ public class MailSourceCheckpointSelector {
         if (startUid < 0L) {
             return null;
         }
-        Message[] messages = uidFolder.getMessagesByUID(startUid + 1L, UIDFolder.LASTUID);
+        // Sequence numbers are only used to locate the lower bound within this open folder.
+        // A UID range ending in "*" may return the previous final UID even when no new mail exists.
+        int count = folder.getMessageCount();
+        int low = 1;
+        int high = count + 1;
+        while (low < high) {
+            int mid = low + (high - low) / 2;
+            long uid = uidFolder.getUID(folder.getMessage(mid));
+            if (uid <= 0) throw new MessagingException("Invalid mailbox identity");
+            if (uid <= startUid) low = mid + 1;
+            else high = mid;
+        }
+        if (low > count) return new Message[0];
+        int end = Math.min(count, low + pageSize(fetchWindow) - 1);
+        Message[] messages = folder.getMessages(low, end);
         if (!unreadOnly || messages.length == 0) {
             return messages;
         }
@@ -76,10 +90,17 @@ public class MailSourceCheckpointSelector {
                 unreadMessages.add(message);
             }
         }
+        while (end < count && unreadMessages.isEmpty()) {
+            int start = end + 1;
+            end = Math.min(count, end + pageSize(fetchWindow));
+            for (Message message : folder.getMessages(start, end)) {
+                if (!message.isSet(Flags.Flag.SEEN)) unreadMessages.add(message);
+            }
+        }
         return unreadMessages.toArray(Message[]::new);
     }
 
-    private Message[] selectMessagesFromPopCheckpoint(Folder folder, Optional<String> checkpoint) throws MessagingException {
+    private Message[] selectMessagesFromPopCheckpoint(Folder folder, Optional<String> checkpoint, int fetchWindow) throws MessagingException {
         if (checkpoint.isEmpty() || !(folder instanceof POP3Folder pop3Folder)) {
             return null;
         }
@@ -87,25 +108,20 @@ public class MailSourceCheckpointSelector {
         if (count <= 0) {
             return new Message[0];
         }
-        Message[] messages = folder.getMessages(1, count);
-        for (int index = messages.length - 1; index >= 0; index--) {
-            String uidl = resolvePopUidl(pop3Folder, messages[index]);
+        for (int index = count; index > 0; index--) {
+            String uidl = pop3Folder.getUID(folder.getMessage(index));
+            if (uidl == null || uidl.isBlank()) throw new MessagingException("Missing UIDL");
             if (checkpoint.get().equals(uidl)) {
-                if (index + 1 >= messages.length) {
-                    return new Message[0];
-                }
-                return Arrays.copyOfRange(messages, index + 1, messages.length);
+                return index == count ? new Message[0] : folder.getMessages(index + 1,
+                        Math.min(count, index + pageSize(fetchWindow)));
             }
         }
-        return null;
+        // A removed anchor is ambiguous. Replay from the oldest surviving item with destination dedupe.
+        return folder.getMessages(1, Math.min(count, pageSize(fetchWindow)));
     }
 
-    private String resolvePopUidl(POP3Folder folder, Message message) {
-        try {
-            return folder.getUID(message);
-        } catch (MessagingException e) {
-            return null;
-        }
+    private int pageSize(int fetchWindow) {
+        return Math.clamp(fetchWindow, 1, 200);
     }
 
     private Message[] selectTailMessages(Folder folder, int fetchWindow) throws MessagingException {
@@ -113,13 +129,13 @@ public class MailSourceCheckpointSelector {
         if (count == 0) {
             return new Message[0];
         }
-        int normalizedFetchWindow = Math.max(1, fetchWindow);
+        int normalizedFetchWindow = pageSize(fetchWindow);
         int start = Math.max(1, count - normalizedFetchWindow + 1);
         return folder.getMessages(start, count);
     }
 
     private Message[] trimTailMessages(Message[] messages, int fetchWindow) {
-        int normalizedFetchWindow = Math.max(1, fetchWindow);
+        int normalizedFetchWindow = pageSize(fetchWindow);
         if (messages.length <= normalizedFetchWindow) {
             return messages;
         }

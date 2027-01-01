@@ -48,6 +48,7 @@ public class MicrosoftOAuthResource {
     @GET
     @Path("/url")
     @RequireAuth
+    @jakarta.transaction.Transactional
     public OAuthUrlResponse authorizationUrl(@QueryParam("sourceId") String sourceId) {
         try {
             authorizeSource(sourceId);
@@ -60,6 +61,7 @@ public class MicrosoftOAuthResource {
     @GET
     @Path("/start")
     @RequireAuth
+    @jakarta.transaction.Transactional
     public Response start(@QueryParam("sourceId") String sourceId, @QueryParam("lang") String language) {
         try {
             authorizeSource(sourceId);
@@ -160,9 +162,6 @@ public class MicrosoftOAuthResource {
             return;
         }
         UserEmailAccount bridge = userEmailAccountService.findByEmailAccountId(sourceId).orElseThrow(() -> new BadRequestException("Unknown source id"));
-        if (user.role == AppUser.Role.ADMIN) {
-            return;
-        }
         if (!bridge.userId.equals(user.id)) {
             throw new ForbiddenException("You do not have access to that email account");
         }

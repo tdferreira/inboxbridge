@@ -492,6 +492,39 @@ requests and transient destination failures still abort the source run without
 advancing the failed message's checkpoint, preserving normal retry behavior
 for configuration and provider failures.
 
+The mailbox recovery logic and local fault-injection tests build on Michiel's
+[PR #140](https://github.com/tdferreira/inboxbridge/pull/140) at `0393baba`.
+The IDLE backoff and local IMAP login tests build on his
+[PR #141](https://github.com/tdferreira/inboxbridge/pull/141) at `14a9423f`.
+Thanks to [@mickeybyte](https://github.com/mickeybyte) for both contributions.
+
+A mailbox cursor tracks discovery in mailbox order. Import order can differ
+because messages are processed by date. MailRecoveryService reserves pending
+identities transactionally with the cursor, before downloading any bodies.
+Pending work is scoped to the source, destination and mailbox identity.
+It survives restart without storing message content. The IMAP checkpoint stores
+a continuation scope so the scheduler drains later pages on a quiet IDLE
+connection. An outstanding UID from an older UIDVALIDITY remains visible and
+cannot be used to select a message in a new generation.
+
+Standalone callers without
+persistence use SourceCheckpointProgress to stop at the first gap in each folder.
+
+An IMAP retry needs the same UIDVALIDITY and UID in the same folder. A POP3
+retry needs the original UIDL, even if message numbers have moved.
+MailSourceMessageMapper checks the end of every IMAP body and treats ambiguous
+responses as incomplete. Empty or oversized messages and failed reads remain
+pending. The per-message limit is 32 MiB and the retained batch limit is
+64 MiB per source. Later messages can proceed independently. Retries back off
+from four minutes to six hours. No attempt limit discards pending mail.
+
+Destructive IMAP actions require a verified message identity. Selective
+expunge requires UIDPLUS. Closing the folder must never expunge unrelated mail.
+
+The scheduler also retries `IDLE` sources with a failed run or unreadable
+messages once their cooldown or poll interval has passed, because a healthy
+`IDLE` connection only reports new mail.
+
 ## Dedupe strategy
 
 Current dedupe uses two keys:
@@ -537,13 +570,15 @@ The scheduler checks that state on every run so one blocked or throttled mailbox
 
 Scheduler-triggered runs now also filter out sources whose current eligibility says `INTERVAL`, `COOLDOWN`, or `DISABLED` before creating any live run state, so the user-facing live coordinator only tracks real runnable work instead of every scheduler tick.
 
-Scheduler-triggered runs include `IDLE` sources only when their acknowledgement-based safety deadline expires. Setting `MAIL_IDLE_SAFETY_POLLING_ENABLED=false` restores notification-only IDLE with the existing disconnected-watcher fallback. When a source mailbox is saved or deleted, an after-commit event also forces the watcher registry to refresh immediately so newly switched `IDLE` sources do not wait for the normal periodic rescan. On backend startup the watcher registry is refreshed immediately as well, so eligible `IDLE` sources reconnect within the normal Quarkus boot path instead of waiting for the 30-second sweep.
+Scheduler-triggered runs include `IDLE` sources when their acknowledgement-based safety deadline expires, or to retry mail that a previous run could not import. Setting `MAIL_IDLE_SAFETY_POLLING_ENABLED=false` disables routine safety checks while retaining pending retries and the disconnected-watcher fallback. When a source mailbox is saved or deleted, an after-commit event also forces the watcher registry to refresh immediately so newly switched `IDLE` sources do not wait for the normal periodic rescan. On backend startup the watcher registry is refreshed immediately as well, so eligible `IDLE` sources reconnect within the normal Quarkus boot path instead of waiting for the 30-second sweep.
 
 Realtime `idle-source` activations now also get priority over scheduler contention. If a scheduler batch is already running, InboxBridge can start a single-source `idle-source` run alongside that scheduler batch for the newly activated IMAP source instead of repeatedly re-queueing it until the whole batch finishes. Other busy states still return `poll_busy`, so manual/source-scoped runs keep the existing safety guardrails.
 
 IDLE sources keep a lightweight watcher-health record, but `Connected` only records the observed connection state; it is not proof that notifications are still flowing. Safety polling uses a dedicated interval since the oldest acknowledged renewal or a newer completed mailbox sync, with normal cooldown/throttle/checkpoint/dedupe rules. The existing disconnected-watcher fallback (after two minutes) remains available when safety polling is explicitly disabled. Diagnostics expose these two mechanisms separately.
 
 Each folder renews its IDLE command after 25 minutes by default (RFC 2177 recommends ending/reissuing before 29 minutes). A separate virtual thread issues a normal Angus folder NOOP, which sends DONE and waits for the old IDLE command before sending another command; no raw command is written alongside the IDLE reader. A bounded renewal deadline interrupts the virtual reader and command thread if the server stops acknowledging the renewal, forcing reconnection. A folder-specific renewal loop prevents one stalled folder from blocking the rest. Stopping/removing a watcher cancels its renewal work before another connection can be used.
+
+SourceLoginGuard coordinates refused logins across IDLE watchers and polls for the same account. Authentication refusals get a quick retry and then a growing pause from 30 minutes to six hours. Rate limiting starts at 15 minutes and tops out at four hours. Temporary service failures use the reconnect path.
 
 Every successfully opened/reopened watched folder queues a source catch-up sync after installing its listener, regardless of the message count; this recovers mail delivered during a gap without needing another arrival notification. Successful renewals update health only and never queue catch-up. The pending source set coalesces folders/notifications and retains busy requests for retry. Scheduler and IDLE execution paths share a per-source in-process guard so their overlap cannot import the same source simultaneously; distinct sources retain the existing parallel execution behavior. No message deletion, checkpoint or destination-isolation semantics are changed.
 

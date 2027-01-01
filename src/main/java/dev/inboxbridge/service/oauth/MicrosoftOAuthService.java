@@ -283,35 +283,39 @@ public class MicrosoftOAuthService {
 
     public String getAccessToken(RuntimeEmailAccount bridge) {
         requireConfiguredClient();
-        SourceRef sourceRef = resolveSourceRef(bridge.id());
-        CachedToken current = cachedTokens.get(sourceRef.sourceId());
-        if (current != null && Instant.now().isBefore(current.expiresAt().minus(TOKEN_SKEW))) {
-            return current.accessToken();
-        }
+        SourceGrant.requireEndpoint(bridge.oauthProvider(), bridge.protocol(), bridge.host(), bridge.port(), bridge.tls());
+        SourceRef sourceRef = workerSource(bridge);
 
         if (oAuthCredentialService.secureStorageConfigured()) {
-            OAuthCredentialService.StoredOAuthCredential stored = oAuthCredentialService.findMicrosoftCredential(sourceRef.sourceId()).orElse(null);
+            OAuthCredentialService.StoredOAuthCredential stored = oAuthCredentialService.findMicrosoftCredential(sourceRef.subject()).orElse(null);
             if (stored != null
                     && stored.accessToken() != null
                     && stored.accessExpiresAt() != null
                     && Instant.now().isBefore(stored.accessExpiresAt().minus(TOKEN_SKEW))) {
-                cachedTokens.put(sourceRef.sourceId(), new CachedToken(stored.accessToken(), stored.accessExpiresAt()));
                 return stored.accessToken();
             }
         }
 
         synchronized (this) {
-            CachedToken latest = cachedTokens.get(sourceRef.sourceId());
-            if (latest != null && Instant.now().isBefore(latest.expiresAt().minus(TOKEN_SKEW))) {
-                return latest.accessToken();
-            }
-
-            MicrosoftTokenResponse refreshed = refreshAccessToken(sourceRef, bridge.oauthRefreshToken());
+            MicrosoftTokenResponse refreshed = refreshAccessToken(sourceRef, sourceRef.refreshToken());
             Instant expiresAt = Instant.now().plusSeconds(refreshed.expiresIn() == null ? 300 : refreshed.expiresIn());
-            cachedTokens.put(sourceRef.sourceId(), new CachedToken(refreshed.accessToken(), expiresAt));
-            persistRefreshedToken(sourceRef.sourceId(), refreshed, expiresAt);
+            persistRefreshedToken(sourceRef.subject(), refreshed, expiresAt);
             return refreshed.accessToken();
         }
+    }
+
+    private SourceRef workerSource(RuntimeEmailAccount bridge) {
+        if ("SYSTEM".equals(bridge.ownerKind()) && bridge.ownerUserId() == null) {
+            return new SourceRef(bridge.id(), bridge.protocol(), bridge.oauthRefreshToken(), null,
+                    false, SourceGrant.system(bridge.id()));
+        }
+        var saved = userEmailAccountService.checkedSource(bridge);
+        return new SourceRef(bridge.id(), bridge.protocol(), userEmailAccountService.decryptRefreshToken(saved),
+                null, true, SourceGrant.subject(saved));
+    }
+
+    public void invalidateSource(RuntimeEmailAccount bridge) {
+        invalidateCachedToken(workerSource(bridge).subject());
     }
 
     public void invalidateCachedToken(String sourceId) {
@@ -324,6 +328,9 @@ public class MicrosoftOAuthService {
     private MicrosoftTokenExchangeResponse exchangeAuthorizationCode(SourceRef sourceRef, String code) {
         requireConfiguredClient();
         requireSecureTokenStorage("Microsoft OAuth");
+        if (!sourceRef.subject().equals(resolveSourceRef(sourceRef.sourceId()).subject())) {
+            throw new IllegalArgumentException("OAuth source changed. Start authorization again.");
+        }
         String body = formBody(Map.of(
                 "client_id", systemOAuthAppSettingsService.microsoftClientId(),
                 "client_secret", systemOAuthAppSettingsService.microsoftClientSecret(),
@@ -335,16 +342,17 @@ public class MicrosoftOAuthService {
         requireRefreshToken(token.refreshToken(), "Microsoft");
         validateGrantedScopes(token.scope(), sourceRef.protocol());
         Instant expiresAt = Instant.now().plusSeconds(token.expiresIn() == null ? 300 : token.expiresIn());
-        cachedTokens.put(sourceRef.sourceId(), new CachedToken(token.accessToken(), expiresAt));
 
         oAuthCredentialService.storeMicrosoftCredential(
-                sourceRef.sourceId(),
+                sourceRef.subject(),
                 token.refreshToken(),
                 token.accessToken(),
                 expiresAt,
                 token.scope(),
                 token.tokenType());
-        userEmailAccountService.enableAfterSuccessfulOauthConnection(sourceRef.sourceId());
+        if (sourceRef.userManaged()) {
+            userEmailAccountService.enableAfterSuccessfulOauthConnection(sourceRef.sourceId());
+        }
 
         return new MicrosoftTokenExchangeResponse(
                 sourceRef.sourceId(),
@@ -389,7 +397,7 @@ public class MicrosoftOAuthService {
 
     private String resolveRefreshToken(SourceRef sourceRef, String configuredRefreshToken) {
         if (oAuthCredentialService.secureStorageConfigured()) {
-            OAuthCredentialService.StoredOAuthCredential stored = oAuthCredentialService.findMicrosoftCredential(sourceRef.sourceId()).orElse(null);
+            OAuthCredentialService.StoredOAuthCredential stored = oAuthCredentialService.findMicrosoftCredential(sourceRef.subject()).orElse(null);
             if (stored != null && stored.refreshToken() != null && !stored.refreshToken().isBlank()) {
                 return stored.refreshToken();
             }
@@ -529,9 +537,9 @@ public class MicrosoftOAuthService {
     }
 
     private void handleRevokedMicrosoftConsent(SourceRef sourceRef) {
-        cachedTokens.remove(sourceRef.sourceId());
+        cachedTokens.remove(sourceRef.subject());
         if (oAuthCredentialService.secureStorageConfigured()) {
-            oAuthCredentialService.deleteMicrosoftCredential(sourceRef.sourceId());
+            oAuthCredentialService.deleteMicrosoftCredential(sourceRef.subject());
         }
     }
 
@@ -565,7 +573,7 @@ public class MicrosoftOAuthService {
                     source.protocol(),
                     source.oauthRefreshToken().orElse(""),
                     indexedSource.index(),
-                    false);
+                    false, SourceGrant.system(source.id()));
         }
 
         UserEmailAccount bridge = userEmailAccountRepository.findByEmailAccountId(sourceId).orElse(null);
@@ -581,7 +589,7 @@ public class MicrosoftOAuthService {
                     bridge.protocol,
                     "",
                     null,
-                    true);
+                    true, SourceGrant.subject(bridge));
         }
 
         throw new IllegalArgumentException("Unknown source id: " + sourceId);
@@ -704,7 +712,7 @@ public class MicrosoftOAuthService {
             InboxBridgeConfig.Protocol protocol,
             String refreshToken,
             Integer environmentIndex,
-            boolean userManaged) {
+            boolean userManaged, String subject) {
     }
 
     public record CallbackValidation(String sourceId, String configKey, String language) {

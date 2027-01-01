@@ -55,6 +55,7 @@ Key design choices:
 - section reordering controls are only shown while `layout editing` is enabled from `Preferences`, and sections can then also be rearranged by drag-and-drop with a dotted placeholder
 - layout editing now reorders against the actual visible sections in the active workspace, so the last visible section can be moved down into the final slot or moved back out again without getting stuck
 - expanding any major section now forces a fresh data reload for that section and shows an inline loading indicator while the refresh is running
+- Gmail destination setup checks `googleAuthorizationAvailable` before enabling Save and Authenticate. Administrators see the shared client settings path when a client is missing. Personal client overrides remain usable without shared credentials.
 - password changes are exposed from the hero/header controls instead of being buried inside Gmail setup
 - the same hero/header security area now also handles passkey enrollment and removal
 - passkey registration now opens in a focused modal dialog instead of stretching the security panel inline layout
@@ -514,3 +515,7 @@ renewals do not increase IDLE executions. Historical totals from earlier builds
 remain mixed and the help text explains that limitation.
 
 IDLE timing help exposes the shared production bounds: renewal at least one minute, total renewal/response window below 29 minutes, and safety no greater than 24 hours. Server-side validation applies to overrides and inherited configuration.
+
+The pending count tracks messages awaiting recovery for the selected source.
+It can remain nonzero while other messages import successfully. Retry actions
+must stay within the authenticated user's source scope.

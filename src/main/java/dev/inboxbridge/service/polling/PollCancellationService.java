@@ -35,6 +35,12 @@ public class PollCancellationService {
         state.register(resource);
     }
 
+    /** Whether the user stopped the poll that runs in the current thread. */
+    public boolean isCurrentPollCancelled() {
+        ScopeState state = currentScope.get();
+        return state != null && state.cancelled;
+    }
+
     public void cancelRun(String runId) {
         ConcurrentHashMap<String, ScopeState> scopes = scopesByRunId.get(runId);
         if (scopes == null) {

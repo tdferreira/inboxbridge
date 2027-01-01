@@ -64,7 +64,7 @@ class MailSourceConnectionServiceTest {
         }
 
         assertEquals(2, store.connectAttempts);
-        assertEquals("source-google:source-1", google.clearedSubjectKey);
+        assertEquals("source-1", google.clearedSubjectKey);
         assertEquals("fresh-token", store.lastPassword);
         assertEquals(1, records.size());
         assertEquals(Level.WARNING, records.getFirst().level());
@@ -281,7 +281,8 @@ class MailSourceConnectionServiceTest {
         }
 
         @Override
-        public void invalidateCachedToken(String sourceId) {
+        public void invalidateSource(RuntimeEmailAccount account) {
+            String sourceId = account.id();
             invalidatedSourceId = sourceId;
         }
     }
@@ -302,7 +303,8 @@ class MailSourceConnectionServiceTest {
         }
 
         @Override
-        public void clearCachedToken(String subjectKey) {
+        public void invalidateSource(RuntimeEmailAccount account) {
+            String subjectKey = account.id();
             clearedSubjectKey = subjectKey;
         }
     }

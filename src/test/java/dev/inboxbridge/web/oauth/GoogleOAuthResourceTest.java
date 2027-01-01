@@ -44,6 +44,21 @@ class GoogleOAuthResourceTest {
     }
 
     @Test
+    void startSelfExplainsMissingClientBeforeContactingGoogle() {
+        var google = org.mockito.Mockito.mock(GoogleOAuthService.class);
+        var resource = newResource(google);
+        resource.currentUserContext = new dev.inboxbridge.security.CurrentUserContext();
+        var user = new dev.inboxbridge.persistence.AppUser();
+        user.id = 9L;
+        resource.currentUserContext.setUser(user);
+        resource.userGmailConfigService = org.mockito.Mockito.mock(dev.inboxbridge.service.oauth.UserGmailConfigService.class);
+        var error = assertThrows(jakarta.ws.rs.BadRequestException.class, () -> resource.startSelf("en"));
+        assertTrue(error.getMessage().contains("Client ID and Client Secret"));
+        assertTrue(error.getMessage().contains("Administration > OAuth Apps"));
+        org.mockito.Mockito.verifyNoInteractions(google);
+    }
+
+    @Test
     void startRedirectsBrowserToGoogleAuthorizationUrl() {
         GoogleOAuthResource resource = newResource(new FakeGoogleOAuthService());
 

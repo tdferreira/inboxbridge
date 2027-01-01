@@ -35,6 +35,27 @@ import jakarta.mail.URLName;
 
 class MailSourceFetchServiceTest {
 
+    static RuntimeEmailAccount oauthAccount(InboxBridgeConfig.OAuthProvider provider, String host) {
+        return new RuntimeEmailAccount("source-1", "USER", 7L, "alice", true,
+                InboxBridgeConfig.Protocol.IMAP, host, 993, true, InboxBridgeConfig.AuthMethod.OAUTH2,
+                provider, "alice@example.test", "", "synthetic", Optional.of("INBOX"), false,
+                SourceFetchMode.POLLING, Optional.empty(), SourcePostPollSettings.none(),
+                destinationTarget("user-destination:7"));
+    }
+
+    @Test
+    void oauthFetchAllowsSupportedProvidersAndRejectsOtherEndpoints() {
+        for (var provider : List.of(InboxBridgeConfig.OAuthProvider.GOOGLE, InboxBridgeConfig.OAuthProvider.MICROSOFT)) {
+            var state = new FetchStoreState();
+            state.folder("INBOX").setMessages(List.of(new FetchMessage("sample", Instant.EPOCH)));
+            var service = service(state, new RecordingSourcePollingStateService(), new RecordingCheckpointSelector());
+            String host = provider == InboxBridgeConfig.OAuthProvider.GOOGLE ? "imap.gmail.com" : "outlook.office365.com";
+            assertEquals(List.of("sample"), subjects(service.fetch(oauthAccount(provider, host), 1)));
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> service.fetch(oauthAccount(provider, "other.example.test"), 1));
+        }
+    }
+
     @Test
     void runtimeImapFetchReadsDestinationScopedCheckpointsAndSortsMessagesAcrossFolders() {
         FetchStoreState state = new FetchStoreState();
@@ -293,7 +314,7 @@ class MailSourceFetchServiceTest {
 
     private static final class FetchMessageMapper extends MailSourceMessageMapper {
         @Override
-        public List<FetchedMessage> toFetchedMessages(String sourceId, Folder folder, Message[] messages) {
+        public List<FetchedMessage> toFetchedMessages(String sourceId, Folder folder, Message[] messages, int budget) {
             return java.util.Arrays.stream(messages)
                     .map(message -> {
                         FetchMessage fetchMessage = (FetchMessage) message;

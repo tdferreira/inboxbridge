@@ -84,6 +84,7 @@ public class UserMailDestinationConfigService {
                     false,
                     gmailLinked,
                     gmailView.sharedClientConfigured(),
+                    userGmailConfigService.googleAuthorizationAvailable(userId),
                     systemOAuthAppSettingsService.microsoftClientConfigured(),
                     gmailView.defaultRedirectUri(),
                     inboxBridgeConfig.microsoft().redirectUri(),
@@ -110,6 +111,7 @@ public class UserMailDestinationConfigService {
                 passwordConfigured,
                 oauthConnected,
                 userGmailConfigService.sharedGoogleClientConfigured(),
+                userGmailConfigService.googleAuthorizationAvailable(userId),
                 systemOAuthAppSettingsService.microsoftClientConfigured(),
                 userGmailConfigService.defaultRedirectUri(),
                 inboxBridgeConfig.microsoft().redirectUri(),
@@ -280,6 +282,10 @@ public class UserMailDestinationConfigService {
             : PROVIDER_OUTLOOK.equals(provider)
                 ? InboxBridgeConfig.OAuthProvider.MICROSOFT.name()
                 : parseOAuthProvider(request.oauthProvider()).name();
+        // Check before unlinking the previous provider, even if the UI had stale settings.
+        if (PROVIDER_GMAIL.equals(provider) && !userGmailConfigService.googleAuthorizationAvailable(user.id)) {
+            throw new IllegalArgumentException(UserGmailConfigService.GOOGLE_CLIENT_REQUIRED);
+        }
         unlinkReplacedOAuthDestination(user.id, config, provider, nextAuthMethod, nextOAuthProvider);
         config.userId = user.id;
         config.provider = provider;

@@ -16,6 +16,31 @@ def steps(path):
 
 
 class WorkflowSecurityTests(unittest.TestCase):
+    def test_mail_regressions_block_ci_and_release(self):
+        for workflow in ('build', 'release'):
+            jobs = steps(ROOT / f'.github/workflows/{workflow}.yml')
+            backend = next(i for i, step in enumerate(jobs) if "mvn -q -Dit.test='*QuarkusIT' verify" in step)
+            self.assertEqual(jobs[backend + 1].strip(),
+                             'Require mail regression results\n        run: python3 scripts/validation/check-mail-regressions.py')
+        check = runpy.run_path(str(ROOT / 'scripts/validation/check-mail-regressions.py'))
+        for suite, cases in check['REQUIRED'].items():
+            source = (ROOT / 'src/test/java/dev/inboxbridge' / (suite.replace('.', '/') + '.java')).read_text()
+            for case in cases:
+                self.assertIn('void ' + case + '(', source)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            required = {'Example': ['critical']}
+            with self.assertRaises(FileNotFoundError):
+                check['verify'](path, required)
+            report = path / 'TEST-dev.inboxbridge.Example.xml'
+            case = '<testcase classname="dev.inboxbridge.Example" name="critical">{}</testcase>'
+            for bad in ['', case.format('') * 2, *(case.format(f'<{tag}/>') for tag in ('skipped', 'error', 'failure', 'flakyFailure', 'flakyError'))]:
+                report.write_text('<testsuite>' + bad + '</testsuite>')
+                with self.assertRaises(ValueError):
+                    check['verify'](path, required)
+            report.write_text('<testsuite>' + case.format('') + '</testsuite>')
+            check['verify'](path, required)
+
     def test_maintainer_approval_is_a_protected_job_for_every_pr_author(self):
         workflow = (ROOT / '.github/workflows/maintainer-approval.yml').read_text()
         self.assertIn('  pull_request:\n    branches: [main]', workflow)
@@ -96,14 +121,17 @@ class WorkflowSecurityTests(unittest.TestCase):
 gh() { echo '{}'; }
 jq() { echo 'Generated changes https://github.com/example/bridge/compare/old...new'; }
 """
-        for tag in ("v0.8.6", "v1.2.3", "v1.2.3-rc.1"):
+        for tag in ("v0.8.6", "v0.8.8", "v1.2.3", "v1.2.3-rc.1"):
             with self.subTest(tag=tag), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 (root / "docs").mkdir()
                 guide = (ROOT / "docs/UPGRADE.md").read_text()
                 (root / "docs/UPGRADE.md").write_text(guide)
-                summary = (ROOT / "docs/RELEASE_0_8_6.md").read_text()
-                (root / "docs/RELEASE_0_8_6.md").write_text(summary)
+                summaries = {}
+                for version in ("0.8.6", "0.8.8"):
+                    filename = "RELEASE_" + version.replace(".", "_") + ".md"
+                    summaries["v" + version] = (ROOT / "docs" / filename).read_text()
+                    (root / "docs" / filename).write_text(summaries["v" + version])
                 base = f"https://github.com/example/bridge/blob/{tag}"
                 env = dict(PATH=os.environ["PATH"], TAG_NAME=tag, DOCS_BASE_URL=base,
                            REPOSITORY="example/bridge", RELEASE_BUNDLE=f"inboxbridge-{tag}.zip",
@@ -120,7 +148,14 @@ jq() { echo 'Generated changes https://github.com/example/bridge/compare/old...n
                     self.assertLess(notes.index("### What changed"), notes.index("## Upgrading InboxBridge"))
                     self.assertIn("ML-KEM-768", notes)
                     self.assertIn("RSA-OAEP-SHA256", notes)
+                elif tag == "v0.8.8":
+                    self.assertTrue(notes.startswith("## InboxBridge 0.8.8\n"))
+                    self.assertLess(notes.index("### Before resuming polling"), notes.index("## Upgrading InboxBridge"))
+                    self.assertIn("reconnect", notes)
+                    self.assertIn("V76", notes)
+                    self.assertNotIn("InboxBridge 0.8.6", notes)
                 else:
+                    self.assertNotIn("InboxBridge 0.8.8", notes)
                     self.assertTrue(notes.startswith("## Upgrading InboxBridge"))
                     self.assertNotIn("InboxBridge 0.8.6", notes)
                 self.assertEqual(notes.count("## Upgrading InboxBridge"), 1)
@@ -141,7 +176,7 @@ jq() { echo 'Generated changes https://github.com/example/bridge/compare/old...n
                 self.assertIn(f"{base}/docs/UPGRADE.md", notes)
                 self.assertIn("Generated changes https://github.com/example/bridge/compare/old...new", notes)
                 self.assertEqual((root / "output").read_text(), "notes_file=release-notes.md\n")
-                source = summary + guide if tag == "v0.8.6" else guide
+                source = summaries.get(tag, "") + guide
                 for link in re.findall(r"\]\(([^)]+)\)", source):
                     if link.startswith("https://"):
                         self.assertIn(link, notes)

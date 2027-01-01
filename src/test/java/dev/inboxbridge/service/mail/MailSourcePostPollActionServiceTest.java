@@ -32,7 +32,7 @@ import jakarta.mail.URLName;
 class MailSourcePostPollActionServiceTest {
 
     @Test
-    void moveActionMarksAsReadCopiesToTargetAndExpungesSourceFolder() {
+    void moveWithoutSelectiveExpungePreservesSourceAndTarget() {
         TestStoreState state = new TestStoreState();
         TestFolder sourceFolder = state.folder("INBOX");
         TestFolder archiveFolder = state.folder("Archive");
@@ -41,20 +41,19 @@ class MailSourcePostPollActionServiceTest {
 
         MailSourcePostPollActionService service = service(state, sourceMessage);
 
-        service.apply(
+        assertThrows(IllegalStateException.class, () -> service.apply(
                 runtimeAccount(new SourcePostPollSettings(true, SourcePostPollAction.MOVE, Optional.of("Archive"))),
-                fetchedMessage("INBOX"));
+                fetchedMessage("INBOX")));
 
-        assertTrue(sourceMessage.seen);
-        assertTrue(sourceMessage.deleted);
-        assertEquals(1, sourceFolder.copyTargets.size());
-        assertEquals("Archive", sourceFolder.copyTargets.getFirst());
-        assertTrue(sourceFolder.closedWithExpunge);
+        assertFalse(sourceMessage.seen);
+        assertFalse(sourceMessage.deleted);
+        assertTrue(sourceFolder.copyTargets.isEmpty());
+        assertFalse(sourceFolder.closedWithExpunge);
         assertFalse(archiveFolder.closedWithExpunge);
     }
 
     @Test
-    void deleteActionMarksMessageDeletedAndExpungesSourceFolder() {
+    void deleteWithoutSelectiveExpungePreservesSource() {
         TestStoreState state = new TestStoreState();
         TestFolder sourceFolder = state.folder("INBOX");
         TestMessage sourceMessage = new TestMessage(sourceFolder);
@@ -62,12 +61,12 @@ class MailSourcePostPollActionServiceTest {
 
         MailSourcePostPollActionService service = service(state, sourceMessage);
 
-        service.apply(
+        assertThrows(IllegalStateException.class, () -> service.apply(
                 runtimeAccount(new SourcePostPollSettings(false, SourcePostPollAction.DELETE, Optional.empty())),
-                fetchedMessage("INBOX"));
+                fetchedMessage("INBOX")));
 
-        assertTrue(sourceMessage.deleted);
-        assertTrue(sourceFolder.closedWithExpunge);
+        assertFalse(sourceMessage.deleted);
+        assertFalse(sourceFolder.closedWithExpunge);
         assertTrue(sourceFolder.copyTargets.isEmpty());
     }
 

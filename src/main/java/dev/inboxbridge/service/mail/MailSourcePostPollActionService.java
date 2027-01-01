@@ -54,7 +54,10 @@ public class MailSourcePostPollActionService {
         Store store = null;
         Folder sourceFolder = null;
         Folder targetFolder = null;
-        boolean expunge = false;
+        if (!message.readable() || !bridge.id().equals(message.sourceAccountId())
+                || message.folderName().filter(bridge.sourceFolders()::contains).isEmpty()) {
+            throw new IllegalStateException("Source identity mismatch");
+        }
         try {
             store = session.getStore(mailSessionFactory.imapStoreProtocol(bridge.tls()));
             registerStore(store);
@@ -70,7 +73,16 @@ public class MailSourcePostPollActionService {
                 throw new IllegalStateException("Unable to find the source message to apply post-poll actions for " + bridge.id());
             }
 
-            if (bridge.postPollSettings().markAsRead()) {
+            boolean destructive = bridge.postPollSettings().action() == SourcePostPollAction.MOVE
+                    || bridge.postPollSettings().action() == SourcePostPollAction.DELETE;
+            if (destructive && (!(sourceFolder instanceof org.eclipse.angus.mail.imap.IMAPFolder imap)
+                    || !Boolean.TRUE.equals(imap.doCommand(protocol -> protocol.hasCapability("UIDPLUS"))))) {
+                throw new IllegalStateException("Selective expunge unavailable. Original retained.");
+            }
+            if (pollCancellationService != null && pollCancellationService.isCurrentPollCancelled()) {
+                throw new IllegalStateException("Poll cancelled");
+            }
+            if (!destructive && bridge.postPollSettings().markAsRead()) {
                 sourceMessage.setFlag(Flags.Flag.SEEN, true);
             }
             if (bridge.postPollSettings().action() == SourcePostPollAction.MOVE) {
@@ -81,21 +93,46 @@ public class MailSourcePostPollActionService {
                 if (!targetFolder.exists()) {
                     throw new IllegalStateException("The mailbox path " + targetFolderName + " does not exist on " + bridge.host() + ".");
                 }
-                sourceFolder.copyMessages(new Message[] { sourceMessage }, targetFolder);
-                sourceMessage.setFlag(Flags.Flag.DELETED, true);
-                expunge = true;
+                if (targetFolderName.equalsIgnoreCase(sourceFolder.getFullName())) {
+                    throw new IllegalStateException("Source and move target must differ");
+                }
+                boolean changeSeen = bridge.postPollSettings().markAsRead() && !sourceMessage.isSet(Flags.Flag.SEEN);
+                if (changeSeen) sourceMessage.setFlag(Flags.Flag.SEEN, true);
+                try {
+                    sourceFolder.copyMessages(new Message[] { sourceMessage }, targetFolder);
+                } catch (MessagingException failedCopy) {
+                    if (changeSeen && !sourceMessage.isExpunged()) sourceMessage.setFlag(Flags.Flag.SEEN, false);
+                    throw failedCopy;
+                }
+                deleteSelected(sourceFolder, sourceMessage);
             } else if (bridge.postPollSettings().action() == SourcePostPollAction.FORWARDED) {
                 applyForwardedFlag(sourceMessage, bridge);
             } else if (bridge.postPollSettings().action() == SourcePostPollAction.DELETE) {
-                sourceMessage.setFlag(Flags.Flag.DELETED, true);
-                expunge = true;
+                deleteSelected(sourceFolder, sourceMessage);
             }
         } catch (MessagingException e) {
             throw new IllegalStateException("Failed to apply post-poll actions for source " + bridge.id(), e);
         } finally {
-            closeQuietly(sourceFolder, expunge);
+            closeQuietly(sourceFolder);
             closeQuietly(targetFolder);
             closeQuietly(store);
+        }
+    }
+
+    private void deleteSelected(Folder folder, Message message) throws MessagingException {
+        if (pollCancellationService != null && pollCancellationService.isCurrentPollCancelled()) {
+            throw new IllegalStateException("Poll cancelled");
+        }
+        if (message.isExpunged() || message.isSet(Flags.Flag.DELETED)) {
+            throw new MessagingException("Source changed during processing");
+        }
+        message.setFlag(Flags.Flag.DELETED, true);
+        try {
+            ((org.eclipse.angus.mail.imap.IMAPFolder) folder).expunge(new Message[] { message });
+            if (!message.isExpunged()) throw new MessagingException("Selective expunge unconfirmed");
+        } catch (MessagingException error) {
+            if (!message.isExpunged()) message.setFlag(Flags.Flag.DELETED, false);
+            throw error;
         }
     }
 

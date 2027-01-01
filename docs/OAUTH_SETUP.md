@@ -54,6 +54,19 @@ flow may require mailbox-read scopes separately because it is authenticating a
 different Google account for reading, not the destination Gmail account for
 importing.
 
+### Gmail destination setup on a new installation
+
+Before selecting **Save and Authenticate**, open **Administration → OAuth Apps → Google OAuth**
+on the same installation. Save the web client ID and its matching secret.
+A callback URL alone cannot start consent. The client must be available before
+switching away from an existing destination. No refresh token is needed for
+first consent. A user with a complete personal client can still connect.
+
+Copy the displayed redirect URI to Google Cloud exactly, including the port.
+Each isolated development project has its own settings and database. A
+missing-client error on InboxBridge occurs before the browser visits Google,
+whereas Google reports a mismatched callback as `redirect_uri_mismatch`.
+
 ### Google Cloud checklist with direct links
 
 1. Open [Google Cloud project creation](https://console.cloud.google.com/projectcreate) and create or choose the project that should own the InboxBridge OAuth client.
@@ -413,3 +426,23 @@ Without secure storage:
 
 - env-managed flows can still fall back to `.env`
 - user-managed secret storage is intentionally rejected
+
+## Upgrading existing source connections
+
+Before enabling polling after an upgrade, review the owner and provider
+of each Google or Microsoft source. Revoke obsolete grants at the provider
+and reconnect sources that used saved credentials keyed only by source ID.
+Those grants cannot establish who owns a mailbox and are no longer used.
+Save a source before starting authorization. Changes to the provider, server
+or login can require a new authorization. Destination connections are separate.
+
+A renamed source retains its grant when its owner, provider, protocol,
+endpoint and login are unchanged. Deleting a source removes its scoped grants.
+Creating, renaming or deleting a source also retires obsolete source keys for
+that ID. Other legacy rows remain encrypted and inaccessible to source login.
+Local deletion does not revoke a provider grant.
+
+Use TLS on port 993 for IMAP or 995 for POP3. Google sources accept the
+protocol-specific `imap` or `pop` host under `gmail.com` or `googlemail.com`.
+Microsoft sources accept `outlook.office365.com`, `imap-mail.outlook.com`
+for IMAP or `pop-mail.outlook.com` for POP3.

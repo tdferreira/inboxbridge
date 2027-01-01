@@ -37,3 +37,8 @@ Load [`docs/ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md) and the relevant ma
 - Architecture: [`docs/ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md)
 - Product/runtime memory: [`CONTEXT.md`](../../../CONTEXT.md)
 - Operator setup: [`docs/SETUP.md`](../../../docs/SETUP.md), [`docs/OAUTH_SETUP.md`](../../../docs/OAUTH_SETUP.md)
+
+Preserve atomic pending reservations and discovery cursors. Test UID 1,
+UIDVALIDITY rollover, POP3 UIDL reordering, incomplete reads, selective expunge
+and retry after restart. Validate the saved OAuth owner and endpoint before
+looking up credentials. Exercise shared login pauses across folders and polling.

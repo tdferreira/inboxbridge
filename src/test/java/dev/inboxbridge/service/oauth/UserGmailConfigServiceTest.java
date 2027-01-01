@@ -80,12 +80,43 @@ class UserGmailConfigServiceTest {
 
         GoogleOAuthService.GoogleOAuthProfile profile = service.googleProfileForUser(9L).orElseThrow();
 
+        assertTrue(service.googleAuthorizationAvailable(9L));
         assertEquals("user-gmail:9", profile.subjectKey());
         assertEquals("shared-client-id", profile.clientId());
         assertEquals("shared-client-secret", profile.clientSecret());
         assertEquals("", profile.refreshToken());
         assertEquals("https://custom.example.test/api/google-oauth/callback", profile.redirectUri());
         assertFalse(service.destinationLinked(9L));
+    }
+
+    @Test
+    void redirectAloneIsInsufficientAndPersonalClientsWorkBeforeFirstConsent() {
+        var service = service(true, repositoryWithNoRow(), Optional.empty());
+        service.systemOAuthAppSettingsService = new SystemOAuthAppSettingsService() {
+            @Override
+            public boolean googleClientConfigured() {
+                return false;
+            }
+        };
+        var user = new AppUser();
+        user.id = 7L;
+        user.role = AppUser.Role.ADMIN;
+        String callback = "https://localhost:18447/api/google-oauth/callback";
+        for (String id : new String[] {"", "example-id"}) {
+            service.update(user, new UpdateUserGmailConfigRequest("me", id, "", "", callback, true, false, false));
+            assertFalse(service.googleAuthorizationAvailable(user.id));
+            assertTrue(service.googleProfileForUser(user.id).isEmpty());
+        }
+        service.update(user, new UpdateUserGmailConfigRequest(
+                "me", "", "replace-me", "", callback, true, false, false));
+        assertFalse(service.googleAuthorizationAvailable(user.id));
+        assertTrue(service.googleProfileForUser(user.id).isEmpty());
+        service.update(user, new UpdateUserGmailConfigRequest(
+                "me", "", "synthetic", "", callback, true, false, false));
+        assertTrue(service.googleAuthorizationAvailable(user.id));
+        assertEquals(callback, service.googleProfileForUser(user.id).orElseThrow().redirectUri());
+        assertFalse(service.destinationLinked(user.id));
+        assertFalse(service.googleAuthorizationAvailable(8L));
     }
 
     @Test

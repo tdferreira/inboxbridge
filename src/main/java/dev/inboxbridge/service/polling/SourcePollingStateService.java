@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 import dev.inboxbridge.domain.ImapCheckpoint;
@@ -26,6 +27,10 @@ import jakarta.transaction.Transactional;
 public class SourcePollingStateService {
 
     private static final Duration MAX_BACKOFF = Duration.ofHours(6);
+    @Inject
+    MailRecoveryService recovery;
+
+    private final Map<String, Boolean> unreadableMessages = new ConcurrentHashMap<>();
 
     @Inject
     SourcePollingStateRepository repository;
@@ -210,7 +215,7 @@ public class SourcePollingStateService {
             Long lastSeenUid,
             Instant observedAt) {
         if (repository == null || sourceId == null || destinationKey == null || destinationKey.isBlank()
-                || folderName == null || uidValidity == null || lastSeenUid == null || lastSeenUid <= 0L) {
+                || folderName == null || uidValidity == null || lastSeenUid == null || lastSeenUid < 0L) {
             return;
         }
         if (imapCheckpointRepository != null) {
@@ -251,6 +256,35 @@ public class SourcePollingStateService {
         repository.persist(state);
     }
 
+    // Standalone clients use contiguous progress. CDI clients commit discovery and retry rows together.
+    boolean hasDurableRecovery() {
+        return recovery != null;
+    }
+
+    public boolean hasPending(dev.inboxbridge.domain.RuntimeEmailAccount source, Instant now) {
+        return recovery != null ? recovery.due(source, now) : unreadableMessages.containsKey(source.id());
+    }
+
+    public void noteFailures(String sourceId, boolean pending) {
+        if (recovery == null && pending) unreadableMessages.put(sourceId, true);
+        else unreadableMessages.remove(sourceId);
+    }
+
+    public void retryPending(dev.inboxbridge.domain.RuntimeEmailAccount source) {
+        if (recovery != null) recovery.retryNow(source);
+    }
+
+    public boolean completeReserved(dev.inboxbridge.domain.RuntimeEmailAccount source,
+            dev.inboxbridge.domain.FetchedMessage message) {
+        if (recovery == null) return false;
+        recovery.complete(source, message);
+        return true;
+    }
+
+    public void forgetUnreadable(String sourceId) {
+        unreadableMessages.remove(sourceId);
+    }
+
     @Transactional
     public void recordPopCheckpoint(String sourceId, String destinationKey, String uidl, Instant observedAt) {
         if (repository == null || sourceId == null || destinationKey == null || destinationKey.isBlank()
@@ -269,7 +303,8 @@ public class SourcePollingStateService {
         repository.persist(state);
     }
 
-    private Duration backoffFor(MailFailureClassifier.Classification classification, int consecutiveFailures) {
+    /** The growing pause after repeated failures, shared with the IDLE watchers. */
+    public static Duration backoffFor(MailFailureClassifier.Classification classification, int consecutiveFailures) {
         Duration result = classification.baseBackoff();
         int multiplierSteps = Math.max(0, Math.min(4, consecutiveFailures - 1));
         for (int i = 0; i < multiplierSteps; i++) {

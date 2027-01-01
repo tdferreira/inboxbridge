@@ -58,9 +58,33 @@ class UserMailDestinationConfigServiceTest {
         UserMailDestinationView view = service.viewForUser(7L);
 
         assertEquals(UserMailDestinationConfigService.PROVIDER_GMAIL, view.provider());
+        assertTrue(view.googleAuthorizationAvailable());
         org.junit.jupiter.api.Assertions.assertFalse(view.configured());
         org.junit.jupiter.api.Assertions.assertFalse(view.linked());
         org.junit.jupiter.api.Assertions.assertFalse(view.oauthConnected());
+    }
+
+    @Test
+    void missingGoogleClientPreservesLinkedMicrosoftDestination() {
+        var service = service();
+        var user = user();
+        var existing = new UserMailDestinationConfig();
+        existing.userId = user.id;
+        existing.provider = UserMailDestinationConfigService.PROVIDER_OUTLOOK;
+        existing.authMethod = InboxBridgeConfig.AuthMethod.OAUTH2.name();
+        existing.oauthProvider = InboxBridgeConfig.OAuthProvider.MICROSOFT.name();
+        ((InMemoryUserMailDestinationConfigRepository) service.repository).stored = Optional.of(existing);
+        ((FakeUserGmailConfigService) service.userGmailConfigService).available = false;
+        var microsoft = (FakeMicrosoftOAuthService) service.microsoftOAuthService;
+        microsoft.linked = true;
+
+        org.junit.jupiter.api.Assertions.assertFalse(service.viewForUser(user.id).googleAuthorizationAvailable());
+        var error = assertThrows(IllegalArgumentException.class, () -> service.update(user,
+                new UpdateUserMailDestinationRequest("GMAIL_API", null, null, null, null, null, null, null, null)));
+        assertEquals(UserGmailConfigService.GOOGLE_CLIENT_REQUIRED, error.getMessage());
+        assertEquals(UserMailDestinationConfigService.PROVIDER_OUTLOOK, existing.provider);
+        assertTrue(microsoft.linked);
+        org.junit.jupiter.api.Assertions.assertFalse(microsoft.unlinkCalled);
     }
 
     @Test
@@ -623,8 +647,15 @@ class UserMailDestinationConfigServiceTest {
         }
 
         @Override
+        public boolean googleAuthorizationAvailable(Long userId) {
+            return available;
+        }
+
+        private boolean available = true;
+
+        @Override
         public boolean sharedGoogleClientConfigured() {
-            return true;
+            return available;
         }
 
         @Override

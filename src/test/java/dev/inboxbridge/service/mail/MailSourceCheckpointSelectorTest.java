@@ -24,6 +24,17 @@ import jakarta.mail.UIDFolder;
 class MailSourceCheckpointSelectorTest {
 
     @Test
+    void firstUidRemainsReachableWhenNewMailExceedsWindow() throws Exception {
+        var folder = new FakeUidFolder(44L, fakeMessage("one"), fakeMessage("two"), fakeMessage("three"));
+        var selector = new MailSourceCheckpointSelector();
+        var page = selector.selectImapCandidateMessages(Optional.of(new ImapCheckpoint("INBOX", 44L, 0L)),
+                false, 2, folder);
+        assertEquals(List.of("one", "two"), subjects(page));
+        assertEquals(0, selector.selectImapCandidateMessages(Optional.of(new ImapCheckpoint("INBOX", 44L, 3L)),
+                false, 2, folder).length);
+    }
+
+    @Test
     void imapCheckpointSelectionReturnsOnlyMessagesAfterCheckpointUid() throws Exception {
         MailSourceCheckpointSelector selector = new MailSourceCheckpointSelector();
         FakeUidFolder folder = new FakeUidFolder(44L,
