@@ -1101,7 +1101,7 @@ The React admin UI shows:
 - admin approval / suspension / role-management controls
 - a top-level setup guide panel that explains the first-run sequence in the admin UI
 - setup guide entries are clickable links that focus the relevant section where the user must take action
-- setup guide entries now use neutral / green / red visual state based on pending work, successful completion, and recorded email-account/provider errors
+- both setup guides use the active theme's `--surface-soft` for pending steps and its success and danger colors for completed steps and errors, keeping the text readable in light and dark themes
 - when all tracked setup steps are complete, the guide auto-collapses by default
 - the major admin-ui sections can be collapsed, and users can opt into per-account persisted section state across login sessions
 - pane collapse controls now use compact `+` / `-` icon buttons that match the existing visual language instead of text labels

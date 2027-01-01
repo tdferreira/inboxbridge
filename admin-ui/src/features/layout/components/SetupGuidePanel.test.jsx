@@ -1,10 +1,37 @@
+import { readFileSync } from 'node:fs'
 import { render, screen } from '@testing-library/react'
 import SetupGuidePanel from './SetupGuidePanel'
 import { translate } from '@/lib/i18n'
+import { applyDocumentTheme } from '@/lib/themePreferences'
 
 const t = (key, params) => translate('en', key, params)
 
 describe('SetupGuidePanel', () => {
+  it.each(['DARK_GREEN', 'DARK_BLUE', 'LIGHT_GREEN', 'LIGHT_BLUE'])('uses the %s surface and distinct step colors', (theme) => {
+    // Vitest stubs CSS imports, so load the actual theme and component rules.
+    const themeStyles = readFileSync('src/theme/global.css', 'utf8')
+    const guideStyles = readFileSync(`${import.meta.dirname}/SetupGuidePanel.css`, 'utf8')
+    applyDocumentTheme(theme)
+    onTestFinished(() => {
+      delete document.documentElement.dataset.theme
+      delete document.documentElement.dataset.themeMode
+      delete document.documentElement.dataset.themeVariant
+    })
+    const steps = ['pending', 'complete', 'error'].map((status) => ({
+      title: status, description: 'Step details', status, targetId: status
+    }))
+    render(
+      <>
+        <style>{themeStyles + guideStyles}</style>
+        <SetupGuidePanel steps={steps} t={t} />
+      </>
+    )
+
+    const styles = screen.getAllByRole('link').map((link) => getComputedStyle(link))
+    expect(styles[0].backgroundColor).toBe(styles[0].getPropertyValue('--surface-soft'))
+    expect(new Set(styles.map((style) => style.backgroundColor)).size).toBe(3)
+  })
+
   it('renders role-aware bootstrap guidance and live setup status', () => {
     render(
       <SetupGuidePanel
