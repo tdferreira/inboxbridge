@@ -20,6 +20,9 @@ public class MailSourceConnectionService {
 
     private static final Logger LOG = Logger.getLogger(MailSourceConnectionService.class);
 
+    @Inject
+    SourceLoginGuard loginGuard;
+
     private final MicrosoftOAuthService microsoftOAuthService;
     private final GoogleOAuthService googleOAuthService;
 
@@ -39,6 +42,7 @@ public class MailSourceConnectionService {
                     source.host(),
                     source.port(),
                     source.username(),
+                    () -> microsoftOAuthService.invalidateCachedToken(dev.inboxbridge.service.oauth.SourceGrant.system(source.id())),
                     () -> microsoftOAuthService.getAccessToken(source));
             return;
         }
@@ -49,6 +53,7 @@ public class MailSourceConnectionService {
                     source.host(),
                     source.port(),
                     source.username(),
+                    () -> googleOAuthService.clearCachedToken(dev.inboxbridge.service.oauth.SourceGrant.system(source.id())),
                     () -> googleOAuthService.getAccessToken(source));
             return;
         }
@@ -56,6 +61,14 @@ public class MailSourceConnectionService {
     }
 
     public void connectStore(Store store, RuntimeEmailAccount bridge) throws MessagingException {
+        if (loginGuard == null) {
+            login(store, bridge);
+        } else {
+            loginGuard.connect(bridge, () -> login(store, bridge));
+        }
+    }
+
+    private void login(Store store, RuntimeEmailAccount bridge) throws MessagingException {
         if (usesMicrosoftOAuth(bridge)) {
             connectStoreWithMicrosoftOAuthRetry(
                     store,
@@ -63,6 +76,7 @@ public class MailSourceConnectionService {
                     bridge.host(),
                     bridge.port(),
                     bridge.username(),
+                    () -> microsoftOAuthService.invalidateSource(bridge),
                     () -> microsoftOAuthService.getAccessToken(bridge));
             return;
         }
@@ -73,6 +87,7 @@ public class MailSourceConnectionService {
                     bridge.host(),
                     bridge.port(),
                     bridge.username(),
+                    () -> googleOAuthService.invalidateSource(bridge),
                     () -> googleOAuthService.getAccessToken(bridge));
             return;
         }
@@ -85,6 +100,7 @@ public class MailSourceConnectionService {
             String host,
             int port,
             String username,
+            Runnable invalidate,
             TokenSupplier tokenSupplier) throws MessagingException {
         try {
             store.connect(host, port, username, tokenSupplier.get());
@@ -95,7 +111,7 @@ public class MailSourceConnectionService {
             LOG.warnf(firstFailure,
                     "Microsoft session for %s was rejected; invalidating the cached token and retrying once",
                     sourceId);
-            microsoftOAuthService.invalidateCachedToken(sourceId);
+            invalidate.run();
             store.connect(host, port, username, tokenSupplier.get());
         }
     }
@@ -106,6 +122,7 @@ public class MailSourceConnectionService {
             String host,
             int port,
             String username,
+            Runnable invalidate,
             TokenSupplier tokenSupplier) throws MessagingException {
         try {
             store.connect(host, port, username, tokenSupplier.get());
@@ -116,7 +133,7 @@ public class MailSourceConnectionService {
             LOG.warnf(firstFailure,
                     "Google session for %s was rejected; invalidating the cached token and retrying once",
                     sourceId);
-            googleOAuthService.clearCachedToken("source-google:" + sourceId);
+            invalidate.run();
             store.connect(host, port, username, tokenSupplier.get());
         }
     }

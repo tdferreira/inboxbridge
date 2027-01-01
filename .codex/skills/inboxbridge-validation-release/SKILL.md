@@ -118,3 +118,7 @@ smoke-proxy-images.sh (explicit TLS_ENABLED=false) against the same image pair.
 Missing certificates must never trigger an implicit downgrade. The HTTP test
 retains the existing Compose Java command, JDBC/HTTP settings, private ports
 and read-only non-root filesystem; use synthetic data only.
+
+Both CI and release must run scripts/validation/check-mail-regressions.py
+against fresh Surefire reports after verification. Keep required methods in
+sync with the regression suite. Missing or skipped cases must fail the gate.

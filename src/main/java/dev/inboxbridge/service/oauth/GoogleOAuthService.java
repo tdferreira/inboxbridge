@@ -115,6 +115,7 @@ public class GoogleOAuthService {
         return exchangeAuthorizationCode(systemProfile(), code);
     }
 
+    @jakarta.transaction.Transactional
     public GoogleTokenExchangeResponse exchangeAuthorizationCode(String state, String code) {
         PendingState pendingState = requirePendingState(state, false);
         try {
@@ -127,6 +128,7 @@ public class GoogleOAuthService {
     public GoogleTokenExchangeResponse exchangeAuthorizationCode(GoogleOAuthProfile profile, String code) {
         requireConfiguredClient(profile);
         requireSecureTokenStorage();
+        sourceIdFromSubjectKey(profile.subjectKey());
         String body = formBody(Map.of(
                 "code", code,
                 "client_id", profile.clientId(),
@@ -153,7 +155,7 @@ public class GoogleOAuthService {
 
     public String getAccessToken(GoogleOAuthProfile profile) {
         requireConfiguredClient(profile);
-        CachedToken current = cachedTokens.get(profile.subjectKey());
+        CachedToken current = isSourceSubject(profile.subjectKey()) ? null : cachedTokens.get(profile.subjectKey());
         if (current != null && Instant.now().isBefore(current.expiresAt.minusSeconds(30))) {
             return current.accessToken;
         }
@@ -164,32 +166,39 @@ public class GoogleOAuthService {
                     && stored.accessToken() != null
                     && stored.accessExpiresAt() != null
                     && Instant.now().isBefore(stored.accessExpiresAt().minusSeconds(30))) {
-                cachedTokens.put(profile.subjectKey(), new CachedToken(stored.accessToken(), stored.accessExpiresAt()));
+                if (!isSourceSubject(profile.subjectKey())) cachedTokens.put(profile.subjectKey(), new CachedToken(stored.accessToken(), stored.accessExpiresAt()));
                 return stored.accessToken();
             }
         }
 
         synchronized (this) {
-            CachedToken latest = cachedTokens.get(profile.subjectKey());
+            CachedToken latest = isSourceSubject(profile.subjectKey()) ? null : cachedTokens.get(profile.subjectKey());
             if (latest != null && Instant.now().isBefore(latest.expiresAt.minusSeconds(30))) {
                 return latest.accessToken;
             }
 
             GoogleTokenResponse refreshed = refreshAccessToken(profile);
             Instant expiresAt = Instant.now().plusSeconds(refreshed.expiresIn() == null ? 300 : refreshed.expiresIn());
-            cachedTokens.put(profile.subjectKey(), new CachedToken(refreshed.accessToken(), expiresAt));
+            if (!isSourceSubject(profile.subjectKey())) cachedTokens.put(profile.subjectKey(), new CachedToken(refreshed.accessToken(), expiresAt));
             persistRefreshedToken(profile, refreshed, expiresAt);
             return refreshed.accessToken();
         }
     }
 
+    public void invalidateSource(RuntimeEmailAccount source) {
+        clearCachedToken(sourceProfile(source).subjectKey());
+    }
+
     public void clearCachedToken(String subjectKey) {
+        if (isSourceSubject(subjectKey)) {
+            oAuthCredentialService.clearGoogleAccessToken(subjectKey);
+        }
         cachedTokens.remove(subjectKey);
     }
 
-    public GoogleOAuthProfile sourceProfile(String sourceId, String refreshToken, String redirectUri) {
+    public GoogleOAuthProfile sourceProfile(String subject, String refreshToken, String redirectUri) {
         return new GoogleOAuthProfile(
-                "source-google:" + sourceId,
+                subject,
                 systemOAuthAppSettingsService.googleClientId(),
                 systemOAuthAppSettingsService.googleClientSecret(),
                 refreshToken == null ? "" : refreshToken,
@@ -198,11 +207,17 @@ public class GoogleOAuthService {
     }
 
     public GoogleOAuthProfile sourceProfile(InboxBridgeConfig.Source source) {
-        return sourceProfile(source.id(), source.oauthRefreshToken().orElse(""), systemOAuthAppSettingsService.googleRedirectUri());
+        SourceGrant.requireEndpoint(source.oauthProvider(), source.protocol(), source.host(), source.port(), source.tls());
+        return sourceProfile(SourceGrant.system(source.id()), source.oauthRefreshToken().orElse(""), systemOAuthAppSettingsService.googleRedirectUri());
     }
 
     public GoogleOAuthProfile sourceProfile(RuntimeEmailAccount bridge) {
-        return sourceProfile(bridge.id(), bridge.oauthRefreshToken(), systemOAuthAppSettingsService.googleRedirectUri());
+        SourceGrant.requireEndpoint(bridge.oauthProvider(), bridge.protocol(), bridge.host(), bridge.port(), bridge.tls());
+        if ("SYSTEM".equals(bridge.ownerKind()) && bridge.ownerUserId() == null) {
+            return sourceProfile(SourceGrant.system(bridge.id()), bridge.oauthRefreshToken(), null);
+        }
+        var saved = userEmailAccountService.checkedSource(bridge);
+        return sourceProfile(SourceGrant.subject(saved), userEmailAccountService.decryptRefreshToken(saved), null);
     }
 
     public boolean revokeToken(String token) {
@@ -226,10 +241,14 @@ public class GoogleOAuthService {
     }
 
     private GoogleTokenResponse refreshAccessToken(GoogleOAuthProfile profile) {
+        String refreshToken = resolveRefreshToken(profile);
+        if (isSourceSubject(profile.subjectKey()) && (refreshToken == null || refreshToken.isBlank())) {
+            throw new IllegalStateException("Reconnect this Google source before polling");
+        }
         String body = formBody(Map.of(
                 "client_id", profile.clientId(),
                 "client_secret", profile.clientSecret(),
-                "refresh_token", resolveRefreshToken(profile),
+                "refresh_token", refreshToken,
                 "grant_type", "refresh_token"));
         return executeTokenRequest(profile, body, true);
     }
@@ -259,7 +278,7 @@ public class GoogleOAuthService {
                 && !previousRefreshToken.equals(token.refreshToken());
         boolean previousGrantRevoked = !replacedExistingAccount || revokeToken(previousRefreshToken);
         Instant expiresAt = Instant.now().plusSeconds(token.expiresIn() == null ? 300 : token.expiresIn());
-        cachedTokens.put(profile.subjectKey(), new CachedToken(token.accessToken(), expiresAt));
+        if (!isSourceSubject(profile.subjectKey())) cachedTokens.put(profile.subjectKey(), new CachedToken(token.accessToken(), expiresAt));
 
         oAuthCredentialService.storeGoogleCredential(
                 profile.subjectKey(),
@@ -312,11 +331,10 @@ public class GoogleOAuthService {
     }
 
     private java.util.Optional<String> sourceIdFromSubjectKey(String subjectKey) {
-        if (subjectKey == null || !subjectKey.startsWith("source-google:")) {
+        if (subjectKey == null || !subjectKey.startsWith("source-v2:")) {
             return java.util.Optional.empty();
         }
-        String sourceId = subjectKey.substring("source-google:".length());
-        return sourceId.isBlank() ? java.util.Optional.empty() : java.util.Optional.of(sourceId);
+        return java.util.Optional.of(userEmailAccountService.currentGoogleSource(subjectKey));
     }
 
     protected String resolveAccountAddress(String accessToken) {
@@ -463,7 +481,7 @@ public class GoogleOAuthService {
     }
 
     private boolean isSourceSubject(String subjectKey) {
-        return subjectKey != null && subjectKey.startsWith("source-google:");
+        return subjectKey != null && (subjectKey.startsWith("source-v2:") || subjectKey.startsWith("system-source-v2:"));
     }
 
     private String retryHintFor(GoogleOAuthProfile profile) {

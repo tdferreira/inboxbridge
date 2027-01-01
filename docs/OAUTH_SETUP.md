@@ -413,3 +413,23 @@ Without secure storage:
 
 - env-managed flows can still fall back to `.env`
 - user-managed secret storage is intentionally rejected
+
+## Upgrading existing source connections
+
+Before enabling polling after an upgrade, review the owner and provider
+of each Google or Microsoft source. Revoke obsolete grants at the provider
+and reconnect sources that used saved credentials keyed only by source ID.
+Those grants cannot establish who owns a mailbox and are no longer used.
+Save a source before starting authorization. Changes to the provider, server
+or login can require a new authorization. Destination connections are separate.
+
+A renamed source retains its grant when its owner, provider, protocol,
+endpoint and login are unchanged. Deleting a source removes its scoped grants.
+Creating, renaming or deleting a source also retires obsolete source keys for
+that ID. Other legacy rows remain encrypted and inaccessible to source login.
+Local deletion does not revoke a provider grant.
+
+Use TLS on port 993 for IMAP or 995 for POP3. Google sources accept the
+protocol-specific `imap` or `pop` host under `gmail.com` or `googlemail.com`.
+Microsoft sources accept `outlook.office365.com`, `imap-mail.outlook.com`
+for IMAP or `pop-mail.outlook.com` for POP3.

@@ -73,6 +73,10 @@ class RuntimeSecurityTests(unittest.TestCase):
             self.assertEqual(set(files), {"ca.crt", leaf + ".crt", leaf + ".key"})
             docker("exec", name, "sh", "-c", f"test -r /etc/inboxbridge/certs/{leaf}.key")
 
+    def test_nginx_runtime_can_read_but_not_write_its_main_config(self):
+        docker("exec", "inboxbridge-admin", "sh", "-c",
+               "test -r /etc/nginx/nginx.conf && ! test -w /etc/nginx/nginx.conf")
+
     def test_backend_and_database_have_no_host_ports(self):
         for name in ("inboxbridge", "inboxbridge-postgres"):
             ports = json.loads(docker("inspect", "--format", "{{json .HostConfig.PortBindings}}", name))

@@ -16,6 +16,31 @@ def steps(path):
 
 
 class WorkflowSecurityTests(unittest.TestCase):
+    def test_mail_regressions_block_ci_and_release(self):
+        for workflow in ('build', 'release'):
+            jobs = steps(ROOT / f'.github/workflows/{workflow}.yml')
+            backend = next(i for i, step in enumerate(jobs) if "mvn -q -Dit.test='*QuarkusIT' verify" in step)
+            self.assertEqual(jobs[backend + 1].strip(),
+                             'Require mail regression results\n        run: python3 scripts/validation/check-mail-regressions.py')
+        check = runpy.run_path(str(ROOT / 'scripts/validation/check-mail-regressions.py'))
+        for suite, cases in check['REQUIRED'].items():
+            source = (ROOT / 'src/test/java/dev/inboxbridge' / (suite.replace('.', '/') + '.java')).read_text()
+            for case in cases:
+                self.assertIn('void ' + case + '(', source)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            required = {'Example': ['critical']}
+            with self.assertRaises(FileNotFoundError):
+                check['verify'](path, required)
+            report = path / 'TEST-dev.inboxbridge.Example.xml'
+            case = '<testcase classname="dev.inboxbridge.Example" name="critical">{}</testcase>'
+            for bad in ['', case.format('') * 2, *(case.format(f'<{tag}/>') for tag in ('skipped', 'error', 'failure', 'flakyFailure', 'flakyError'))]:
+                report.write_text('<testsuite>' + bad + '</testsuite>')
+                with self.assertRaises(ValueError):
+                    check['verify'](path, required)
+            report.write_text('<testsuite>' + case.format('') + '</testsuite>')
+            check['verify'](path, required)
+
     def test_maintainer_approval_is_a_protected_job_for_every_pr_author(self):
         workflow = (ROOT / '.github/workflows/maintainer-approval.yml').read_text()
         self.assertIn('  pull_request:\n    branches: [main]', workflow)

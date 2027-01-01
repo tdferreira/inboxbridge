@@ -19,6 +19,10 @@ export function buildSourceDiagnosticsAlerts(fetcher, options = {}) {
   const now = options.now ?? Date.now()
   const alerts = []
 
+  if (diagnostics?.pendingMessages > 0) {
+    alerts.push({ code: 'pendingMessages', params: { count: diagnostics.pendingMessages } })
+  }
+
   if (fetcher.fetchMode === 'IDLE' && diagnostics) {
     const disconnectedFolders = (diagnostics.idleWatches || [])
       .filter((watch) => watch?.status === 'DISCONNECTED')

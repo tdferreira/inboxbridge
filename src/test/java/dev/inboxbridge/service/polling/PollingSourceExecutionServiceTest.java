@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.inboxbridge.config.InboxBridgeConfig;
 import dev.inboxbridge.domain.FetchedMessage;
+import dev.inboxbridge.domain.MessageReadFailure;
 import dev.inboxbridge.domain.ImapAppendDestinationTarget;
 import dev.inboxbridge.domain.MailDestinationTarget;
 import dev.inboxbridge.domain.RuntimeEmailAccount;
@@ -86,6 +87,117 @@ class PollingSourceExecutionServiceTest {
         assertEquals(List.of("alice"), sourcePollEventService.actorUsernames);
         assertEquals(1, sourcePollEventService.errors.size());
         assertTrue(sourcePollEventService.errors.getFirst().contains("Destination mailbox is not configured"));
+    }
+
+    @Test
+    void executeHoldsPopCheckpointBeforeUnreadableMessage() {
+        RecordingMailSourceClient mailSourceClient = new RecordingMailSourceClient();
+        mailSourceClient.messages = List.of(
+                popMessage("uidl-1", null),
+                popMessage("uidl-2", new MessageReadFailure("cut off", false)),
+                popMessage("uidl-3", null));
+        RecordingSourcePollingStateService pollingStateService = new RecordingSourcePollingStateService();
+        RecordingDestinationService destinationService = new RecordingDestinationService(true);
+        PollingSourceExecutionService service = new PollingSourceExecutionService(
+                mailSourceClient,
+                new RecordingImportDeduplicationService(false),
+                new SingleMailDestinationServices(destinationService),
+                new NoopSourcePollEventService(),
+                pollingStateService,
+                null,
+                null,
+                null);
+
+        PollingSourceExecutionService.SourceExecutionOutcome retrying = service.execute(
+                runtimePopAccount(), "scheduler", settings(), null, null, "AUTOMATIC");
+
+        assertEquals(2, retrying.imported());
+        assertEquals("source_message_unreadable", retrying.error().code());
+        assertTrue(retrying.error().message().contains("will be retried"));
+        assertEquals(List.of("uidl-1"), pollingStateService.recordedPopCheckpoints);
+
+    }
+
+    @Test
+    void executeReportsServerFailureWithCooldownWhenAFolderDeliversNothing() {
+        RecordingSourcePollingStateService states = new RecordingSourcePollingStateService();
+        MessageReadFailure refused = new MessageReadFailure("refused", false);
+
+        PollingSourceExecutionService.SourceExecutionOutcome outcome = execute(states, runtimeImapAccount(), List.of(
+                imapMessage("Archive", 5, refused), imapMessage("Archive", 6, null),
+                imapMessage("INBOX", 7, refused), imapMessage("INBOX", 8, refused),
+                imapMessage("INBOX", 9, refused), imapMessage("INBOX", 10, refused)));
+
+        assertEquals(1, outcome.imported());
+        assertEquals(1, states.failureSourceIds.size());
+        assertTrue(states.successSourceIds.isEmpty());
+        assertTrue(outcome.error().message().contains("did not deliver 5 message(s)"));
+        assertTrue(states.recordedImapCheckpoints.contains("Archive:4"));
+        assertEquals("INBOX:6", states.recordedImapCheckpoints.getLast(), "Waiting mail must stay in reach");
+    }
+
+    @Test
+    void executeKeepsNormalIntervalWhenAFewMessagesFail() {
+        RecordingSourcePollingStateService states = new RecordingSourcePollingStateService();
+        MessageReadFailure refused = new MessageReadFailure("refused", false);
+
+        PollingSourceExecutionService.SourceExecutionOutcome outcome = execute(states, runtimeImapAccount(), List.of(
+                imapMessage("INBOX", 5, refused), imapMessage("INBOX", 6, refused)));
+
+        assertEquals("source_message_unreadable", outcome.error().code());
+        assertTrue(outcome.error().message().contains("2 messages could not be downloaded"));
+        assertEquals(1, states.successSourceIds.size());
+        assertEquals(List.of("INBOX:4"), states.recordedImapCheckpoints);
+    }
+
+    @Test
+    void executeReportsLostConnectionAndHoldsOnlyUsableCheckpoints() {
+        RecordingSourcePollingStateService states = new RecordingSourcePollingStateService();
+        MessageReadFailure lost = new MessageReadFailure("lost", true);
+        List<FetchedMessage> messages = List.of(
+                imapMessage("First", 1, lost), imapMessage("NoUid", null, lost), imapMessage("INBOX", 5, lost));
+
+        PollingSourceExecutionService.SourceExecutionOutcome outcome = execute(states, runtimeImapAccount(), messages);
+        assertTrue(outcome.error().message().contains("did not deliver 3 message(s)"));
+        assertEquals(List.of("First:0", "INBOX:4"), states.recordedImapCheckpoints);
+
+        states.failImapCheckpoint = true;
+        assertEquals(outcome.error().message(), execute(states, runtimeImapAccount(), messages).error().message(),
+                "A checkpoint that cannot be stored must not hide the real error");
+    }
+
+    private static PollingSourceExecutionService.SourceExecutionOutcome execute(
+            SourcePollingStateService states, RuntimeEmailAccount account, List<FetchedMessage> messages) {
+        RecordingMailSourceClient mailSourceClient = new RecordingMailSourceClient();
+        mailSourceClient.messages = messages;
+        return new PollingSourceExecutionService(
+                mailSourceClient,
+                new RecordingImportDeduplicationService(false),
+                new SingleMailDestinationServices(new RecordingDestinationService(true)),
+                new NoopSourcePollEventService(),
+                states,
+                null,
+                null,
+                null).execute(account, "scheduler", settings(), null, null, "AUTOMATIC");
+    }
+
+    private static RuntimeEmailAccount runtimeImapAccount() {
+        RuntimeEmailAccount pop = runtimePopAccount();
+        return new RuntimeEmailAccount(
+                pop.id(), pop.ownerKind(), pop.ownerUserId(), pop.ownerUsername(), pop.enabled(), InboxBridgeConfig.Protocol.IMAP,
+                pop.host(), 993, pop.tls(), pop.authMethod(), pop.oauthProvider(), pop.username(), pop.password(),
+                pop.oauthRefreshToken(), pop.folder(), pop.unreadOnly(), pop.fetchMode(), pop.customLabel(),
+                pop.postPollSettings(), pop.destination());
+    }
+
+    private static FetchedMessage imapMessage(String folder, Integer uid, MessageReadFailure failure) {
+        return new FetchedMessage("source-1", "source-1:" + folder + ":" + uid, Optional.empty(), Instant.parse("2026-04-07T10:00:00Z"),
+                Optional.of(folder), 7L, uid == null ? null : uid.longValue(), null, new byte[] {1}, failure);
+    }
+
+    private static FetchedMessage popMessage(String uidl, MessageReadFailure failure) {
+        return new FetchedMessage("source-pop", "source-pop:uidl:" + uidl, Optional.of("<" + uidl + "@example.com>"),
+                Instant.parse("2026-04-07T10:00:00Z"), Optional.empty(), null, null, uidl, uidl.getBytes(), failure);
     }
 
     @Test
@@ -491,10 +603,20 @@ class PollingSourceExecutionServiceTest {
         }
     }
 
-    private static final class RecordingSourcePollingStateService extends SourcePollingStateService {
+    private static class RecordingSourcePollingStateService extends SourcePollingStateService {
         private final List<String> successSourceIds = new java.util.ArrayList<>();
         private final List<String> failureSourceIds = new java.util.ArrayList<>();
         private final List<String> recordedPopCheckpoints = new java.util.ArrayList<>();
+        private final List<String> recordedImapCheckpoints = new java.util.ArrayList<>();
+        private boolean failImapCheckpoint;
+
+        @Override
+        public void recordImapCheckpoint(String sourceId, String destinationKey, String folderName, Long uidValidity, Long lastSeenUid, Instant observedAt) {
+            if (failImapCheckpoint) {
+                throw new IllegalStateException("database unavailable");
+            }
+            recordedImapCheckpoints.add(folderName + ":" + lastSeenUid);
+        }
 
         @Override
         public void recordSuccess(String sourceId, Instant finishedAt, PollingSettingsService.EffectivePollingSettings settings) {

@@ -57,16 +57,21 @@ class MailSourceClientTest {
     }
 
     @Test
-    void toRawBytesRetriesAfterFolderClosedException() throws Exception {
+    void reopenedFolderCannotSupplyAnUnidentifiedReplacement() throws Exception {
         MailSourceMessageMapper mapper = new MailSourceMessageMapper();
         FakeFolder folder = new FakeFolder();
         FakeMessage message = new FakeMessage(folder, "hello world".getBytes());
         folder.setMessage(message);
         folder.forceClosed();
 
-        byte[] raw = mapper.toFetchedMessages("source-1", folder, new Message[] { message }).get(0).rawMessage();
+        // The same sequence number may identify unrelated mail after reconnect.
+        folder.setMessage(new FakeMessage(folder, "replacement".getBytes()));
+        FetchedMessage result = mapper.toFetchedMessages("source-1", folder, new Message[] { message }).getFirst();
 
-        assertArrayEquals("hello world".getBytes(), raw);
+        assertTrue(folder.isOpen());
+        assertFalse(result.readable());
+        assertEquals("incomplete_message", result.readFailure().reason());
+        assertArrayEquals(new byte[0], result.rawMessage());
     }
 
     @Test
@@ -87,14 +92,16 @@ class MailSourceClientTest {
             records = capture.records();
         }
 
-        assertTrue(error.getCause() instanceof FolderClosedException);
+        assertEquals("I/O error while downloading source mail", error.getMessage());
+        // Provider errors can contain private server data and must not reach logs.
+        assertNull(error.getCause());
         assertEquals(2, records.size());
         assertEquals(Level.WARNING, records.get(0).level());
-        assertEquals("Unable to reopen IMAP folder after a message materialization failure", records.get(0).message());
-        assertTrue(records.get(0).thrown() instanceof MessagingException);
+        assertEquals("Unable to reopen source folder", records.get(0).message());
+        assertNull(records.get(0).thrown());
         assertEquals(Level.WARNING, records.get(1).level());
         assertEquals("Skipping message 1 from source source-1 after materialization failure", records.get(1).message());
-        assertTrue(records.get(1).thrown() instanceof FolderClosedException);
+        assertNull(records.get(1).thrown());
     }
 
     @Test

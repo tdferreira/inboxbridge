@@ -19,6 +19,24 @@ import dev.inboxbridge.persistence.OAuthCredentialRepository;
 class OAuthCredentialServiceTest {
 
     @Test
+    void retiringLegacySourceCredentialsPreservesDestinationsAndScopedKeys() {
+        var service = configuredService(new InMemoryOAuthCredentialRepository());
+        Instant expiry = Instant.now().plusSeconds(3600);
+        String destination = "destination-microsoft:7";
+        String current = SourceGrant.system("shared-id");
+        for (String id : java.util.List.of(destination, current, "shared-id")) {
+            service.storeMicrosoftCredential(id, "synthetic", "access", expiry, "scope", "Bearer");
+            service.deleteLegacySourceCredentials(id);
+        }
+        service.storeGoogleCredential("source-google:shared-id", "synthetic", "access", expiry, "scope", "Bearer");
+        service.deleteLegacySourceCredentials("shared-id");
+        assertTrue(service.findMicrosoftCredential(destination).isPresent());
+        assertTrue(service.findMicrosoftCredential(current).isPresent());
+        assertTrue(service.findMicrosoftCredential("shared-id").isEmpty());
+        assertTrue(service.findGoogleCredential("source-google:shared-id").isEmpty());
+    }
+
+    @Test
     void storesAndLoadsEncryptedMicrosoftCredentials() {
         InMemoryOAuthCredentialRepository repository = new InMemoryOAuthCredentialRepository();
         OAuthCredentialService service = configuredService(repository);
@@ -131,6 +149,11 @@ class OAuthCredentialServiceTest {
         @Override
         public Optional<OAuthCredential> findByProviderAndSubject(String provider, String subjectKey) {
             return Optional.ofNullable(store.get(key(provider, subjectKey)));
+        }
+
+        @Override
+        public void delete(OAuthCredential credential) {
+            store.remove(key(credential.provider, credential.subjectKey));
         }
 
         @Override

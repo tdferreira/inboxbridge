@@ -146,7 +146,7 @@ public class GoogleOAuthResource {
                                 throw new jakarta.ws.rs.BadRequestException("This mail account is not configured for Google OAuth.");
                             }
                             return googleOAuthService.sourceProfile(
-                                    bridge.emailAccountId,
+                                    dev.inboxbridge.service.oauth.SourceGrant.subject(bridge),
                                     userEmailAccountService.decryptRefreshToken(bridge),
                                     null);
                         })

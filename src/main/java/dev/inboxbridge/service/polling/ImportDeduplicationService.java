@@ -54,7 +54,8 @@ public class ImportDeduplicationService {
             return new DuplicateStatus(alreadyImported(message, target), false);
         }
         return findMatchingImport(message, target)
-                .map(imported -> new DuplicateStatus(true, imported.contentSanitized))
+                .map(imported -> new DuplicateStatus(true, imported.contentSanitized
+                        || !mimeHashService.sha256Hex(message.rawMessage()).equals(imported.rawSha256)))
                 .orElseGet(() -> new DuplicateStatus(false, false));
     }
 

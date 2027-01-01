@@ -18,6 +18,16 @@ public final class MailFailureClassifier {
         if (normalized.isBlank()) {
             return new Classification(FailureCategory.UNKNOWN, normalized);
         }
+        // Explicit IMAP response codes take precedence over localized free text (RFC 5530).
+        if (normalized.contains("[unavailable]")) {
+            return new Classification(FailureCategory.PROVIDER_UNAVAILABLE, normalized);
+        }
+        if (normalized.contains("[authenticationfailed]")) {
+            return new Classification(FailureCategory.AUTHENTICATION, normalized);
+        }
+        if (normalized.contains("[authorizationfailed]")) {
+            return new Classification(FailureCategory.AUTHORIZATION, normalized);
+        }
         if (containsAny(normalized, "429", "too many", "rate limit", "throttl", "quota", "temporarily blocked", "try again later", "lockout")) {
             return new Classification(FailureCategory.RATE_LIMIT, normalized);
         }

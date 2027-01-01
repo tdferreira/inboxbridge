@@ -514,3 +514,7 @@ renewals do not increase IDLE executions. Historical totals from earlier builds
 remain mixed and the help text explains that limitation.
 
 IDLE timing help exposes the shared production bounds: renewal at least one minute, total renewal/response window below 29 minutes, and safety no greater than 24 hours. Server-side validation applies to overrides and inherited configuration.
+
+The pending count tracks messages awaiting recovery for the selected source.
+It can remain nonzero while other messages import successfully. Retry actions
+must stay within the authenticated user's source scope.
