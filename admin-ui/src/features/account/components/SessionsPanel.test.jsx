@@ -66,6 +66,7 @@ describe('SessionsPanel', () => {
     expect(screen.queryByText('sessions.activeTitle')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'common.expandSection' }))
     expect(screen.getByText('sessions.activeTitle')).toBeInTheDocument()
+    expect(await screen.findAllByText('Lisbon, Lisbon, PT')).toHaveLength(2)
   })
 
   it('hides the setup notice when geo-ip lookups are configured', () => {
@@ -90,7 +91,7 @@ describe('SessionsPanel', () => {
     expect(screen.queryByText('sessions.locationNotice')).not.toBeInTheDocument()
   })
 
-  it('shows a retry action when the current browser session has not captured a location yet', () => {
+  it.each(['deviceLocation.errors.timeout', 'deviceLocation.errors.policy'])('shows %s beside the current session retry action', (error) => {
     const onRequestCurrentDeviceLocation = vi.fn()
 
     render(
@@ -99,7 +100,7 @@ describe('SessionsPanel', () => {
           { id: 7, sessionType: 'BROWSER', current: true, browserLabel: 'Chrome', deviceLabel: 'Desktop (Linux)', ipAddress: '203.0.113.12', locationLabel: null, deviceLocationLabel: null, deviceLatitude: null, deviceLongitude: null, deviceLocationCapturedAt: null, loginMethod: 'PASSWORD', lastSeenAt: '2026-03-30T12:05:00Z', expiresAt: '2026-03-30T13:00:00Z' }
         ]}
         currentSessionCanRequestDeviceLocation
-        currentSessionDeviceLocationError="deviceLocation.errors.timeout"
+        currentSessionDeviceLocationError={error}
         geoIpConfigured
         locale="en"
         onRequestCurrentDeviceLocation={onRequestCurrentDeviceLocation}
@@ -116,7 +117,7 @@ describe('SessionsPanel', () => {
     expect(screen.getAllByText((value) => value.includes('sessions.deviceLocationPending'))).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'sessions.captureDeviceLocation' }))
     expect(onRequestCurrentDeviceLocation).toHaveBeenCalledTimes(1)
-    expect(screen.getByText('deviceLocation.errors.timeout')).toBeInTheDocument()
+    expect(screen.getByText(error)).toBeInTheDocument()
   })
 
   it('renders session timestamps with the active manual date format', async () => {

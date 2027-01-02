@@ -14,15 +14,18 @@ ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(add_help=False)
 parser.add_argument("--base-url", default="https://localhost:3000")
 parser.add_argument("--ca-file", default=str(ROOT / "certs/ca.crt"))
+parser.add_argument("--proxy-host", help="Canonical Host for the disposable HTTP proxy smoke test")
 parser.add_argument("--project")
 options, test_arguments = parser.parse_known_args()
 BASE_URL = options.base_url.rstrip("/")
-CONTEXT = ssl.create_default_context(cafile=options.ca_file)
+CONTEXT = None if options.proxy_host else ssl.create_default_context(cafile=options.ca_file)
 
 
 def request(path, body=None):
     req = urllib.request.Request(BASE_URL + path, data=body,
                                  headers={"Content-Type": "application/json"})
+    if options.proxy_host:
+        req.add_header("Host", options.proxy_host)
     try:
         response = urllib.request.urlopen(req, context=CONTEXT, timeout=15)
     except urllib.error.HTTPError as error:
@@ -42,6 +45,24 @@ def docker(*args):
 
 
 class RuntimeSecurityTests(unittest.TestCase):
+    def test_browser_permissions_policy(self):
+        # Check the final document after SPA routing, including a localized deep link.
+        # Multiple policy fields could silently override each other in the browser.
+        for path in ("/", "/remote", "/admin", "/administracion"):
+            with self.subTest(path=path):
+                status, headers, body = request(path)
+                self.assertEqual(status, 200)
+                self.assertEqual(headers.get_content_type(), "text/html")
+                self.assertIn(b'<div id="root">', body)
+                self.assertEqual(headers.get_all("Permissions-Policy"),
+                                 ["camera=(), geolocation=(self), microphone=()"])
+        for path in ("/service-worker.js", "/api/health/summary", "/api/auth/me"):
+            with self.subTest(path=path):
+                status, headers, _ = request(path)
+                self.assertIn(status, (401, 403) if path == "/api/auth/me" else (200,))
+                self.assertEqual(headers.get_all("Permissions-Policy"),
+                                 ["camera=(), geolocation=(), microphone=()"])
+
     def test_browser_headers_and_public_health(self):
         status, headers, _ = request("/")
         self.assertEqual(status, 200)

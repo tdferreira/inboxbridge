@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Jakaminen on vapaaehtoista. Vain laitteen ilmoittama nykyinen sijainti tallennetaan tätä istuntoa varten.",
   "deviceLocation.success": "Laitteen sijainti tallennettiin tätä istuntoa varten.",
   "deviceLocation.errors.denied": "Sijaintitietojen käyttö estettiin tällä laitteella.{detail}",
+  "deviceLocation.errors.policy": "Sivun Permissions-Policy estää sijainnin jakamisen. Pyydä ylläpitäjää tarkistamaan verkko- tai välityspalvelimen asetukset.",
   "deviceLocation.errors.unavailable": "Laite ei pystynyt määrittämään nykyistä sijaintiaan. Tarkista, että käyttöjärjestelmän ja selaimen sijaintipalvelut ovat käytössä ja toimivat.{detail}",
   "deviceLocation.errors.insecureContext": "Selain ei pidä tätä sivua riittävän luotettavana sijaintitietojen käyttöön. Varmista, että selain luottaa HTTPS-varmenteeseen, ja kirjaudu uudelleen sisään.{detail}",
   "deviceLocation.errors.timeout": "Laitteen sijaintipyyntö aikakatkaistiin. Yritä uudelleen paikassa, jossa paikannussignaali on vahvempi.{detail}",

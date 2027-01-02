@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Šī darbība nav obligāta. Tikai šai aktīvajai sesijai tiks reģistrēta ierīces pašlaik norādītā atrašanās vieta.",
   "deviceLocation.success": "Ierīces atrašanās vieta saglabāta pašreizējai sesijai.",
   "deviceLocation.errors.denied": "Šajā ierīcē piekļuve atrašanās vietai tika liegta.{detail}",
+  "deviceLocation.errors.policy": "Šīs lapas Permissions-Policy liedz kopīgot atrašanās vietu. Lūdziet administratoram pārbaudīt tīmekļa servera vai starpniekservera iestatījumus.",
   "deviceLocation.errors.unavailable": "Ierīce nevarēja noteikt pašreizējo atrašanās vietu. Pārbaudiet, vai operētājsistēmā un pārlūkprogrammā ir iespējoti un pieejami atrašanās vietas noteikšanas pakalpojumi.{detail}",
   "deviceLocation.errors.insecureContext": "Pārlūkprogramma neuzskata šo lapu par uzticamu un drošu vidi piekļuvei atrašanās vietai. Pārliecinieties, ka HTTPS sertifikāts ir uzticams, un pierakstieties vēlreiz.{detail}",
   "deviceLocation.errors.timeout": "Ierīces atrašanās vietas pieprasījumam iestājās noildze. Mēģiniet vēlreiz vietā, kur ierīce labāk uztver atrašanās vietas noteikšanas signālu.{detail}",

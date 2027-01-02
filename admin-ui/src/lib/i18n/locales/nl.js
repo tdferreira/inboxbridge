@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Dit is optioneel. Alleen de huidige locatie die het apparaat doorgeeft, wordt voor deze aangemelde sessie vastgelegd.",
   "deviceLocation.success": "De locatie van dit apparaat is opgeslagen voor de huidige sessie.",
   "deviceLocation.errors.denied": "Toegang tot de locatie is geweigerd op dit apparaat.{detail}",
+  "deviceLocation.errors.policy": "De Permissions-Policy van deze pagina blokkeert het delen van je locatie. Vraag de beheerder om de instellingen van de webserver of proxy te controleren.",
   "deviceLocation.errors.unavailable": "Dit apparaat kon de huidige locatie niet bepalen. Controleer of de locatievoorzieningen van het besturingssysteem en de browser ingeschakeld en beschikbaar zijn.{detail}",
   "deviceLocation.errors.insecureContext": "Deze browser beschouwt de huidige pagina niet als een vertrouwde, beveiligde omgeving voor locatietoegang. Zorg dat het HTTPS-certificaat wordt vertrouwd en meld je opnieuw aan.{detail}",
   "deviceLocation.errors.timeout": "Het opvragen van de apparaatlocatie duurde te lang. Probeer het opnieuw op een plek met een beter locatiesignaal.{detail}",

@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Dan huwa fakultattiv u jirreġistra biss il-pożizzjoni attwali li jagħti l-apparat għal din is-sessjoni wara d-dħul.",
   "deviceLocation.success": "Il-pożizzjoni ta’ dan l-apparat ġiet issejvjata għas-sessjoni attwali.",
   "deviceLocation.errors.denied": "Dan l-apparat ma tax permess għall-aċċess għall-pożizzjoni.{detail}",
+  "deviceLocation.errors.policy": "Il-Politika Permissions-Policy ta’ din il-paġna timblokka l-kondiviżjoni tal-post. Itlob lill-amministratur jiċċekkja s-settings tas-server tal-web jew tal-proxy.",
   "deviceLocation.errors.unavailable": "Dan l-apparat ma setax jiddetermina l-pożizzjoni tiegħu. Ara li s-servizzi tal-lokalizzazzjoni tas-sistema operattiva u tal-brawżer ikunu attivati u disponibbli.{detail}",
   "deviceLocation.errors.insecureContext": "Il-brawżer ma jqisx din il-paġna bħala ambjent sigur u fdat għall-aċċess għall-pożizzjoni. Ara li l-brawżer jafda ċ-ċertifikat HTTPS u erġa’ idħol.{detail}",
   "deviceLocation.errors.timeout": "Skada l-ħin għat-talba għall-pożizzjoni tal-apparat. Erġa’ pprova fejn l-apparat jaqbad sinjal aħjar.{detail}",

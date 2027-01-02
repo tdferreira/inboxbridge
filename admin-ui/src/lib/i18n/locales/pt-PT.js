@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Isto é opcional e apenas regista a posição reportada por este dispositivo para a sessão autenticada atual.",
   "deviceLocation.success": "A localização deste dispositivo foi guardada para a sessão atual.",
   "deviceLocation.errors.denied": "A permissão de localização foi negada neste dispositivo.{detail}",
+  "deviceLocation.errors.policy": "A política Permissions-Policy desta página bloqueia a partilha da localização. Peça ao administrador para verificar as definições do servidor web ou do proxy.",
   "deviceLocation.errors.unavailable": "Este dispositivo não conseguiu determinar a localização atual. Confirme que os serviços de localização do sistema/navegador estão ativos e disponíveis.{detail}",
   "deviceLocation.errors.insecureContext": "O navegador não está a tratar a página atual como um contexto seguro de confiança para acesso à localização. Confirme que o certificado HTTPS é de confiança e volte a iniciar sessão.{detail}",
   "deviceLocation.errors.timeout": "O pedido de localização deste dispositivo excedeu o tempo limite. Tente novamente num local com melhor sinal de localização.{detail}",

@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "La condivisione è facoltativa. Viene registrata solo la posizione attuale indicata dal dispositivo per questa sessione autenticata.",
   "deviceLocation.success": "Posizione del dispositivo salvata per la sessione corrente.",
   "deviceLocation.errors.denied": "Accesso alla posizione negato su questo dispositivo.{detail}",
+  "deviceLocation.errors.policy": "La direttiva Permissions-Policy di questa pagina blocca la condivisione della posizione. Chiedi all’amministratore di controllare le impostazioni del server web o del proxy.",
   "deviceLocation.errors.unavailable": "Il dispositivo non è riuscito a determinare la posizione attuale. Verifica che i servizi di localizzazione del sistema operativo e del browser siano attivi e disponibili.{detail}",
   "deviceLocation.errors.insecureContext": "Il browser non riconosce questa pagina come contesto sicuro e attendibile per l’accesso alla posizione. Verifica che il certificato HTTPS sia attendibile, poi accedi di nuovo.{detail}",
   "deviceLocation.errors.timeout": "Tempo scaduto per la richiesta della posizione. Riprova in un luogo con un segnale di localizzazione migliore.{detail}",

@@ -327,8 +327,8 @@ function AppContent({ timings = DEFAULT_APP_TIMINGS }) {
     return value ? value.trim() : ''
   }, [location.search])
   const deviceLocation = useSessionDeviceLocation({
-    captureLocation: async (payload) => {
-      await requestSessionDeviceLocation(payload)
+    captureLocation: requestSessionDeviceLocation,
+    onCaptured: () => {
       auth.setSession((current) => current ? { ...current, deviceLocationCaptured: true } : current)
     },
     session,

@@ -159,21 +159,26 @@ describe('RegistrationCaptchaField', () => {
     expect(window.turnstile.remove).toHaveBeenCalledWith('widget-1')
   })
 
-  it('shows an external captcha load error when the widget script fails', async () => {
+  it.each([
+    ['TURNSTILE', 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'],
+    ['HCAPTCHA', 'https://js.hcaptcha.com/1/api.js?render=explicit']
+  ])('clears the token and shows a load error when the %s script is blocked', async (provider, url) => {
+    const onRegisterChange = vi.fn()
     render(
       <RegistrationCaptchaField
-        onRegisterChange={vi.fn()}
-        registerChallenge={{ enabled: true, provider: 'HCAPTCHA', siteKey: 'site-key' }}
+        onRegisterChange={onRegisterChange}
+        registerChallenge={{ enabled: true, provider, siteKey: 'site-key' }}
         registerChallengeLoading={false}
         registerForm={{ captchaToken: '' }}
         t={t}
       />
     )
 
-    const script = document.head.querySelector('script[data-external-script="https://js.hcaptcha.com/1/api.js?render=explicit"]')
+    const script = document.head.querySelector(`script[data-external-script="${url}"]`)
     expect(script).not.toBeNull()
     fireEvent.error(script)
 
     expect(await screen.findByText('The CAPTCHA widget could not be loaded. Check the provider configuration or try again.')).toBeInTheDocument()
+    expect(onRegisterChange.mock.calls[0][0]({ captchaToken: 'stale' }).captchaToken).toBe('')
   })
 })

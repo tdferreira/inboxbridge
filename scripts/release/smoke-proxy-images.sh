@@ -81,6 +81,8 @@ python3 - "$task_tmp/health.json" <<'PY'
 import json, sys
 assert json.load(open(sys.argv[1])) == {'status':'UP'}
 PY
+python3 "$root/scripts/security/test-runtime.py" --base-url "http://$address" --proxy-host inboxbridge.example.test \
+  RuntimeSecurityTests.test_browser_permissions_policy
 curl --noproxy '*' --max-time 10 -fsS -D "$task_tmp/headers" -H 'Host: inboxbridge.example.test' \
   -H 'X-Forwarded-Host: attacker.example.test' -H 'X-Forwarded-Proto: http' -H 'Forwarded: proto=http' \
   "http://$address/" > "$task_tmp/index.html"
