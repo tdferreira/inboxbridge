@@ -132,7 +132,9 @@ repository root. The disposable tools container installs Playwright and
 browser libraries, then runs the browsers as an unprivileged user. No test
 account, provider key or real location is needed. The test serves the actual
 bundle and headers through Playwright routing and intercepts all API requests
-and external navigations. It simulates permission denial and reset.
+and external navigations. It simulates permission denial and reset, checks the main and Go sign-in
+pages, ALTCHA registration and admin Preferences, and fails on unexpected
+external requests or CSP violations.
 
 ```sh
 ./scripts/dev frontend sh -ec '

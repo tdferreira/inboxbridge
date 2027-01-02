@@ -657,6 +657,22 @@ construction, browser-URL derivation, and similar cross-cutting infrastructure
 in narrowly scoped shared services instead of rebuilding them inside large
 feature services or REST resources.
 
+## Release checks
+
+`GET /api/admin/release-check` only reads local state. Admin-only, CSRF-protected
+`PUT` persists the installation-wide opt-in and `POST` requests a manual check.
+The scheduler and manual checks reserve the singleton `system_release_check`
+row under a short write lock. The transaction commits before network I/O.
+Reserving a retry time before the request prevents duplicate calls across
+workers, even if a process crashes. Success resets the backoff.
+
+The fixed [GitHub endpoint](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
+must return a bounded JSON object with a canonical stable `vX.Y.Z` tag and
+explicitly false draft and prerelease flags. Only version numbers and check
+metadata are retained. The UI builds the release link from the validated
+version and fixed repository and ignores the legacy browser cache.
+See [release notices](SETUP.md#release-notices).
+
 ## Admin UI layout
 
 The React admin UI now separates:

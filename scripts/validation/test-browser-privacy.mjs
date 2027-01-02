@@ -39,6 +39,8 @@ async function verify(engine) {
     const blocked = []
     const captures = []
     const lookups = []
+    const releaseRequests = []
+    let authenticated = false
     const sample = { latitude: 1.23456, longitude: -2.55678, accuracyMeters: 10 }
     const session = { id: 21, currentSessionId: 1, username: 'sample', role: 'USER', approved: true, passwordConfigured: true }
     const current = { id: 1, current: true, sessionType: 'BROWSER', loginMethod: 'PASSWORD' }
@@ -47,6 +49,9 @@ async function verify(engine) {
     const api = createWorkspaceRouteHandler({ session, sessionActivityResponses: [activity] })
     await context.exposeBinding('recordBlocked', (_, uri) => blocked.push(uri))
     await context.addInitScript((sample) => {
+      localStorage.setItem('inboxbridge.releaseUpdate', JSON.stringify({
+        latestVersion: '99.9.9', releaseUrl: 'https://example.test/unsafe', checkedAt: Date.now()
+      }))
       document.addEventListener('securitypolicyviolation', event => window.recordBlocked(event.blockedURI))
       // Reproduce denied → reset to Ask → explicit retry without OS prompts or real coordinates.
       const permission = { state: 'denied' }
@@ -71,6 +76,12 @@ async function verify(engine) {
       }
       const path = url.pathname
       if (!path.startsWith('/api/')) return route.fulfill(await asset(path))
+      if (!authenticated && path.endsWith('/auth/me')) return route.fulfill({ status: 401, json: {} })
+      if (path === '/api/auth/register/challenge') {
+        return route.fulfill({ json: { enabled: true, provider: 'ALTCHA', altcha: {} } })
+      }
+      if (path === '/api/admin/secret-management') return route.fulfill({ json: { secureStorageConfigured: true } })
+      if (path === '/api/admin/release-check') releaseRequests.push(request.method())
       if (path === '/api/auth/session/device-location') {
         captures.push(request.postDataJSON())
         session.deviceLocationCaptured = true
@@ -91,6 +102,28 @@ async function verify(engine) {
     page.on('pageerror', error => console.error(error.message))
     const button = name => page.getByRole('button', { name, exact: true })
     const dialog = page.getByRole('dialog', { name: /Resolve places|Open in Google Maps/ })
+    const github = page.getByRole('link', { name: /GitHub Releases/ })
+    for (const path of ['/', '/remote']) {
+      await page.goto(origin + path)
+      await github.waitFor()
+      assert.equal(await github.getAttribute('href'), 'https://github.com/tdferreira/inboxbridge/releases')
+      if (path === '/') {
+        await button('Register for access').click()
+        await page.getByText('Anti-robot check').waitFor()
+      }
+    }
+    assert.deepEqual(releaseRequests, [])
+    assert.deepEqual(blocked, [])
+    assert.deepEqual(external, [])
+    authenticated = true
+    session.role = 'ADMIN'
+    await page.goto(origin)
+    await button('Preferences').click()
+    await button('Check for updates').waitFor()
+    assert.equal(await page.getByRole('checkbox', { name: /Check daily/ }).isChecked(), false)
+    assert.deepEqual(releaseRequests, ['GET'])
+    assert.equal(await page.locator('a[href*="example.test/unsafe"]').count(), 0)
+    session.role = 'USER'
     const response = await page.goto(origin)
     assert.match(response.headers()['content-security-policy'], /connect-src 'self';/)
     assert.match(response.headers()['permissions-policy'], /geolocation=\(self\)/)
@@ -111,14 +144,8 @@ async function verify(engine) {
     }
     assert.deepEqual(lookups, [])
     assert.deepEqual(external, [])
-    // CSP reports may strip a cross-origin URI to its origin. Allow only the existing
-    // release check, never another host that happens to start with the same characters.
-    const releaseCheck = new Set([
-      'https://api.github.com',
-      'https://api.github.com/',
-      'https://api.github.com/repos/tdferreira/inboxbridge/releases/latest'
-    ])
-    assert.deepEqual(blocked.filter(uri => !releaseCheck.has(uri)), [])
+    assert.deepEqual(blocked, [])
+    assert.deepEqual(releaseRequests, ['GET'])
     await button('Resolve places').click()
     await dialog.getByRole('button', { name: 'Resolve places' }).click()
     await page.getByText('≈ Example').nth(2).waitFor()

@@ -179,6 +179,9 @@ export function createWorkspaceRouteHandler({ session, uiPreferences = {}, sessi
     }
 
     if (session.role === 'ADMIN') {
+      if (url === '/api/admin/release-check' && method === 'GET') {
+        return jsonResponse({ automatic: false })
+      }
       if (url === '/api/admin/oauth-app-settings') {
         return jsonResponse({
           effectiveMultiUserEnabled: true,

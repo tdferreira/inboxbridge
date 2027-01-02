@@ -63,6 +63,9 @@ import dev.inboxbridge.testsupport.PostgresTestResource;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.QuarkusMock;
+import dev.inboxbridge.service.http.ExternalJsonClient;
+import static org.mockito.Mockito.*;
 import io.quarkus.test.junit.TestProfile;
 import io.restassured.response.ValidatableResponse;
 import jakarta.inject.Inject;
@@ -845,6 +848,46 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
                 .body("baseFetchWindow", equalTo(30))
                 .body("fetchWindowOverride", equalTo(8))
                 .body("effectiveFetchWindow", equalTo(8));
+    }
+
+    @Test
+    void releaseChecksRequireAdminAndCsrfAndShareOneDatabaseReservation() throws Exception {
+        var client = mock(ExternalJsonClient.class);
+        QuarkusMock.installMockForType(client, ExternalJsonClient.class);
+        var fixture = QuarkusTransaction.requiringNew().call(this::seedConfiguredMailboxUser);
+        var user = loginBrowser(fixture.username(), fixture.password());
+        var admin = loginBrowserAsAdmin();
+        String path = "/api/admin/release-check";
+        given().get(path).then().statusCode(401);
+        given().cookie(SESSION_COOKIE, user.sessionToken()).get(path).then().statusCode(403);
+        given().cookie(SESSION_COOKIE, user.sessionToken()).cookie(CSRF_COOKIE, user.csrfToken())
+                .header(CSRF_HEADER, user.csrfToken()).post(path).then().statusCode(403);
+        given().cookie(SESSION_COOKIE, admin.sessionToken()).post(path).then().statusCode(403);
+        given().cookie(SESSION_COOKIE, admin.sessionToken()).contentType("application/json")
+                .body(Map.of("automatic", true)).put(path).then().statusCode(403);
+        given().cookie(SESSION_COOKIE, admin.sessionToken()).get(path).then().statusCode(200)
+                .body("automatic", equalTo(false)).body("latestVersion", equalTo(null));
+        given().cookie(SESSION_COOKIE, admin.sessionToken()).cookie(CSRF_COOKIE, admin.csrfToken())
+                .header(CSRF_HEADER, admin.csrfToken()).contentType("application/json")
+                .body(Map.of("automatic", "true")).put(path).then().statusCode(400);
+        verifyNoInteractions(client);
+        when(client.get(any(), anyInt())).thenReturn(java.util.Optional.of(new com.fasterxml.jackson.databind.ObjectMapper()
+                .createObjectNode().put("tag_name", "v1.2.3").put("draft", false).put("prerelease", false)));
+        try (var workers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var calls = java.util.stream.IntStream.range(0, 2).mapToObj(index -> workers.submit(() ->
+                    given().cookie(SESSION_COOKIE, admin.sessionToken()).cookie(CSRF_COOKIE, admin.csrfToken())
+                            .header(CSRF_HEADER, admin.csrfToken()).post(path).statusCode())).toList();
+            for (var call : calls) assertEquals(200, call.get(10, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        given().cookie(SESSION_COOKIE, admin.sessionToken()).get(path).then().statusCode(200)
+                .body("latestVersion", equalTo("1.2.3")).body("automatic", equalTo(false));
+        for (boolean enabled : List.of(true, false)) {
+            given().cookie(SESSION_COOKIE, admin.sessionToken()).cookie(CSRF_COOKIE, admin.csrfToken())
+                    .header(CSRF_HEADER, admin.csrfToken()).contentType("application/json")
+                    .body(Map.of("automatic", enabled)).put(path).then().statusCode(200)
+                    .body("automatic", equalTo(enabled));
+        }
+        verify(client).get(any(), eq(262144));
     }
 
     @Test
