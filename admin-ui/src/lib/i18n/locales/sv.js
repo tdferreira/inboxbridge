@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Det här är frivilligt. Endast den plats som enheten rapporterar just nu sparas för den här inloggade sessionen.",
   "deviceLocation.success": "Enhetens plats sparades för den aktuella sessionen.",
   "deviceLocation.errors.denied": "Åtkomst till enhetens plats nekades.{detail}",
+  "deviceLocation.errors.policy": "Sidans Permissions-Policy blockerar platsdelning. Be administratören kontrollera inställningarna för webbservern eller proxyn.",
   "deviceLocation.errors.unavailable": "Enheten kunde inte fastställa sin plats. Kontrollera att platstjänsterna är aktiverade och tillgängliga i operativsystemet och webbläsaren.{detail}",
   "deviceLocation.errors.insecureContext": "Webbläsaren bedömer inte att sidan är säker för platsåtkomst. Kontrollera att webbläsaren litar på HTTPS-certifikatet och logga sedan in igen.{detail}",
   "deviceLocation.errors.timeout": "Tidsgränsen för platsbegäran överskreds. Försök igen där enheten har bättre mottagning.{detail}",

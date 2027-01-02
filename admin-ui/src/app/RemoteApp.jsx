@@ -114,8 +114,8 @@ function RemoteApp({ timingOverrides = null }) {
   const installPrompt = usePwaInstallPrompt()
   const installPromptCardRef = useRef(null)
   const deviceLocation = useSessionDeviceLocation({
-    captureLocation: async (payload) => {
-      await recordRemoteDeviceLocation(payload)
+    captureLocation: recordRemoteDeviceLocation,
+    onCaptured: () => {
       setSession((current) => current ? { ...current, deviceLocationCaptured: true } : current)
     },
     session,

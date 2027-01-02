@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Dies ist optional und speichert nur die von diesem Gerät gemeldete Position für die aktuell angemeldete Sitzung.",
   "deviceLocation.success": "Der Standort dieses Geräts wurde für die aktuelle Sitzung gespeichert.",
   "deviceLocation.errors.denied": "Die Standortfreigabe wurde auf diesem Gerät verweigert.{detail}",
+  "deviceLocation.errors.policy": "Die Permissions-Policy dieser Seite blockiert die Standortfreigabe. Bitte die Administration, die Einstellungen des Webservers oder Proxys zu prüfen.",
   "deviceLocation.errors.unavailable": "Dieses Gerät konnte seinen aktuellen Standort nicht bestimmen.{detail}",
   "deviceLocation.errors.insecureContext": "Dieser Browser erkennt die aktuelle Seite für den Standortzugriff nicht als sicheren Kontext an. Stellen Sie sicher, dass der Browser dem HTTPS-Zertifikat vertraut, und melden Sie sich erneut an.{detail}",
   "deviceLocation.errors.timeout": "Die Standortanfrage dieses Geräts hat das Zeitlimit überschritten.{detail}",

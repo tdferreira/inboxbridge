@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "此步骤可选，仅为本次登录会话记录设备当前报告的位置。",
   "deviceLocation.success": "已为当前会话保存此设备的位置。",
   "deviceLocation.errors.denied": "此设备拒绝了定位权限请求。{detail}",
+  "deviceLocation.errors.policy": "此页面的 Permissions-Policy 阻止了位置共享。请联系管理员检查 Web 服务器或代理设置。",
   "deviceLocation.errors.unavailable": "此设备无法确定当前位置。请检查操作系统和浏览器的定位服务是否已启用且可用。{detail}",
   "deviceLocation.errors.insecureContext": "浏览器未将当前页面视为可访问位置信息的可信安全环境。请确认 HTTPS 证书受信任，然后重新登录。{detail}",
   "deviceLocation.errors.timeout": "设备定位请求超时。请到定位信号更好的地方重试。{detail}",

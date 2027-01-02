@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "To je neobvezno. Za to prijavno sejo se zabeleži samo trenutna lokacija, ki jo sporoči naprava.",
   "deviceLocation.success": "Lokacija te naprave je shranjena za trenutno sejo.",
   "deviceLocation.errors.denied": "Dovoljenje za dostop do lokacije je bilo v tej napravi zavrnjeno.{detail}",
+  "deviceLocation.errors.policy": "Pravilnik Permissions-Policy te strani preprečuje deljenje lokacije. Prosite skrbnika, naj preveri nastavitve spletnega ali posredniškega strežnika.",
   "deviceLocation.errors.unavailable": "Naprava ni mogla določiti svoje trenutne lokacije. Preverite, ali so lokacijske storitve v sistemu in brskalniku omogočene in na voljo.{detail}",
   "deviceLocation.errors.insecureContext": "Brskalnik trenutne strani ne šteje za varno in zaupanja vredno za dostop do lokacije. Preverite, ali zaupa potrdilu HTTPS, in se znova prijavite.{detail}",
   "deviceLocation.errors.timeout": "Čas za pridobivanje lokacije naprave je potekel. Poskusite znova tam, kjer je signal za določanje lokacije boljši.{detail}",

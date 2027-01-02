@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "See on vabatahtlik. Ainult selle sisselogimisseansi jaoks salvestatakse seadme teatatud praegune asukoht.",
   "deviceLocation.success": "Seadme asukoht salvestati praeguse seansi juurde.",
   "deviceLocation.errors.denied": "Selles seadmes ei lubatud asukohta kasutada.{detail}",
+  "deviceLocation.errors.policy": "Selle lehe Permissions-Policy blokeerib asukoha jagamise. Paluge administraatoril kontrollida veebiserveri või puhverserveri seadeid.",
   "deviceLocation.errors.unavailable": "Seade ei suutnud oma asukohta määrata. Kontrolli, kas operatsioonisüsteemi ja brauseri asukohateenused on lubatud ning saadaval.{detail}",
   "deviceLocation.errors.insecureContext": "Brauser ei pea praegust lehte asukoha jagamiseks piisavalt turvaliseks. Veendu, et HTTPS-sertifikaat on usaldusväärne, ja logi uuesti sisse.{detail}",
   "deviceLocation.errors.timeout": "Seadme asukohapäring aegus. Proovi uuesti kohas, kus asukohasignaal on tugevam.{detail}",

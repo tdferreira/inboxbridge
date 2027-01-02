@@ -419,6 +419,24 @@ Important host/access notes:
 - the `/remote` PWA install prompt also depends on the browser treating the HTTPS origin as trusted
 - browser geolocation prompts can fail or behave inconsistently on self-signed or otherwise untrusted HTTPS origins
 
+If **Share Device Location** fails on trusted HTTPS, inspect the document
+response for `/` or `/remote` in the browser's Network panel. Both bundled
+ingress modes send `Permissions-Policy: camera=(), geolocation=(self), microphone=()`.
+An external proxy that replaces this header with `geolocation=()` prevents the
+browser from asking for consent. Preserve the document policy through the proxy.
+Where supported, `document.featurePolicy.allowsFeature('geolocation')` checks the
+policy without requesting a position. A true result still leaves the decision
+to the browser, OS and user.
+
+After changing the server or proxy policy, reload the page to receive the new
+document headers. If you declined a browser prompt and want to try again, reset
+location access to **Ask** for this site, then choose **Security → Sessions →
+Capture Now**. Resetting site permissions alone cannot change a document policy.
+
+Check **Security → Sessions** for the capture time and device coordinates.
+The bundled content security policy blocks external place-name lookups, so
+coordinates can appear without a city name. Geo-IP is independent.
+
 If you already have your own certificates, replace:
 
 - `certs/backend.crt` and `certs/backend.key` for the backend
@@ -654,7 +672,7 @@ Current providers:
 Recommended operator path:
 
 - leave the default `ALTCHA` provider in place for a new deployment
-- switch to `TURNSTILE` or `HCAPTCHA` only if you intentionally want an external CAPTCHA provider
+- the bundled content security policy blocks the external scripts for `TURNSTILE` and `HCAPTCHA`. Keep `ALTCHA` selected with the stock ingress. Provider credentials alone cannot enable those widgets.
 - configure and override those settings from `Administration -> Authentication Security`
 
 That same admin section also controls:

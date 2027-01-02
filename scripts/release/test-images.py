@@ -139,6 +139,22 @@ class ContainerReleaseTests(unittest.TestCase):
             self.assertLess(image.index('USER 101:101'), image.index(f'test -r {path}'))
             self.assertIn(f'test ! -w {path}', image)
 
+    def test_only_the_app_document_can_request_first_party_location(self):
+        main = (ROOT / 'admin-ui/nginx-main.conf').read_text()
+        policy = re.search(r'map \$uri \$inboxbridge_permissions_policy\s*\{([^}]+)\}', main)
+        self.assertIsNotNone(policy)
+        self.assertEqual(policy.group(1).split(';')[-1].strip(), '')
+        self.assertEqual([rule.strip() for rule in policy.group(1).split(';') if rule.strip()], [
+            'default "camera=(), geolocation=(), microphone=()"',
+            '/index.html "camera=(), geolocation=(self), microphone=()"',
+        ])
+        for path in ('admin-ui/nginx.conf', 'docker/release/ingress/default.conf.template'):
+            with self.subTest(path=path):
+                config = (ROOT / path).read_text()
+                self.assertEqual(re.findall(r'add_header Permissions-Policy ([^;]+);', config),
+                                 ['$inboxbridge_permissions_policy always'])
+                self.assertIn('proxy_hide_header Permissions-Policy;', config)
+
     def test_ingress_reports_only_known_negotiated_key_exchanges(self):
         tls = (ROOT / 'admin-ui/nginx.conf').read_text()
         proxy = (ROOT / 'docker/release/ingress/default.conf.template').read_text()

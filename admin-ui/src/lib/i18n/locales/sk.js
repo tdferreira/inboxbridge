@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Tento krok je voliteľný. Zaznamená sa iba aktuálna poloha nahlásená zariadením pre túto reláciu.",
   "deviceLocation.success": "Poloha tohto zariadenia sa uložila k aktuálnej relácii.",
   "deviceLocation.errors.denied": "Prístup k polohe bol na tomto zariadení zamietnutý.{detail}",
+  "deviceLocation.errors.policy": "Pravidlá Permissions-Policy tejto stránky blokujú zdieľanie polohy. Požiadajte správcu o kontrolu nastavení webového servera alebo proxy servera.",
   "deviceLocation.errors.unavailable": "Zariadenie nedokázalo určiť svoju aktuálnu polohu. Skontrolujte, či sú lokalizačné služby systému a prehliadača zapnuté a dostupné.{detail}",
   "deviceLocation.errors.insecureContext": "Prehliadač nepovažuje túto stránku za dôveryhodné a bezpečné prostredie na prístup k polohe. Skontrolujte dôveryhodnosť certifikátu HTTPS a prihláste sa znova.{detail}",
   "deviceLocation.errors.timeout": "Čas na zistenie polohy zariadenia vypršal. Skúste to znova na mieste s lepším signálom.{detail}",

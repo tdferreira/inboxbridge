@@ -123,6 +123,10 @@ smoke-proxy-images.sh (explicit TLS_ENABLED=false) against the same image pair.
 Missing certificates must never trigger an implicit downgrade. The HTTP test
 retains the existing Compose Java command, JDBC/HTTP settings, private ports
 and read-only non-root filesystem; use synthetic data only.
+Both smokes run the browser permissions check from `scripts/security/test-runtime.py`.
+Keep geolocation first-party only on the SPA document and disabled on API
+responses and assets. For manual checks use a synthetic position and verify
+both consent and refusal on the dashboard and `/remote`.
 
 Both CI and release must run scripts/validation/check-mail-regressions.py
 against fresh Surefire reports after verification. Keep required methods in

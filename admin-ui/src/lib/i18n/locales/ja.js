@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "共有は任意です。今回のサインインセッションに限り、デバイスが報告した現在地だけを記録します。",
   "deviceLocation.success": "このデバイスの位置情報を現在のセッションに保存しました。",
   "deviceLocation.errors.denied": "このデバイスで位置情報へのアクセスが拒否されました。{detail}",
+  "deviceLocation.errors.policy": "このページの Permissions-Policy により位置情報の共有がブロックされています。管理者にウェブサーバーまたはプロキシの設定の確認を依頼してください。",
   "deviceLocation.errors.unavailable": "このデバイスの現在地を特定できませんでした。OS とブラウザの位置情報サービスが有効で、利用可能か確認してください。{detail}",
   "deviceLocation.errors.insecureContext": "このブラウザでは現在のページが位置情報へのアクセスに必要な安全な環境と認識されていません。HTTPS 証明書が信頼されていることを確認し、もう一度サインインしてください。{detail}",
   "deviceLocation.errors.timeout": "デバイスの位置情報の取得がタイムアウトしました。測位信号を受信しやすい場所でもう一度お試しください。{detail}",

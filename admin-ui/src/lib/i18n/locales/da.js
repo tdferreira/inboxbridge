@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Det er frivilligt. Kun den aktuelle position, som enheden oplyser, registreres for denne session.",
   "deviceLocation.success": "Enhedens lokalitet er gemt for den aktuelle session.",
   "deviceLocation.errors.denied": "Adgang til lokalitet blev afvist på denne enhed.{detail}",
+  "deviceLocation.errors.policy": "Sidens Permissions-Policy blokerer deling af din placering. Bed administratoren om at kontrollere indstillingerne for webserveren eller proxyen.",
   "deviceLocation.errors.unavailable": "Enheden kunne ikke bestemme sin aktuelle lokalitet. Kontrollér, at lokalitetstjenester er slået til og tilgængelige i styresystemet og browseren.{detail}",
   "deviceLocation.errors.insecureContext": "Browseren anser ikke denne side for at være sikker nok til at få adgang til din lokalitet. Sørg for, at browseren har tillid til HTTPS-certifikatet, og log ind igen.{detail}",
   "deviceLocation.errors.timeout": "Anmodningen om enhedens lokalitet fik ikke svar i tide. Prøv igen et sted, hvor enheden har et bedre positionssignal.{detail}",
