@@ -1,5 +1,6 @@
 package dev.inboxbridge.web.auth;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import dev.inboxbridge.dto.ChangePasswordRequest;
 import dev.inboxbridge.dto.AccountSessionView;
@@ -12,6 +13,7 @@ import dev.inboxbridge.dto.StartPasskeyRegistrationRequest;
 import dev.inboxbridge.security.CurrentUserContext;
 import dev.inboxbridge.security.RequireAuth;
 import dev.inboxbridge.service.admin.AppUserService;
+import dev.inboxbridge.service.auth.SessionPlaceService;
 import dev.inboxbridge.service.auth.GeoIpLocationService;
 import dev.inboxbridge.service.auth.PasskeyService;
 import dev.inboxbridge.service.polling.PollingLiveService;
@@ -23,6 +25,8 @@ import dev.inboxbridge.service.oauth.UserGmailConfigService;
 import dev.inboxbridge.service.user.UserMailDestinationConfigService;
 import dev.inboxbridge.web.WebResourceSupport;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
@@ -66,6 +70,9 @@ public class AccountResource {
 
     @Inject
     GeoIpLocationService geoIpLocationService;
+
+    @Inject
+    SessionPlaceService sessionPlaceService;
 
     @Inject
     SessionClientInfoService sessionClientInfoService;
@@ -158,7 +165,30 @@ public class AccountResource {
         return new AccountSessionsResponse(
                 recentLogins,
                 activeSessions,
-                geoIpLocationService.isConfigured());
+                geoIpLocationService.isConfigured(),
+                sessionPlaceService.configured());
+    }
+
+    public record PlaceResponse(String place) {}
+
+    @POST
+    @Path("/sessions/place")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public PlaceResponse sessionPlace(JsonNode request) {
+        // Do not coerce strings, numbers or missing fields into consent or coordinates.
+        if (request == null || !request.path("consent").booleanValue()
+                || !request.path("latitudeTenths").isInt() || !request.path("longitudeTenths").isInt()) {
+            throw new BadRequestException();
+        }
+        if (!sessionPlaceService.configured()) throw new WebApplicationException(503);
+        // Recheck the account and the visible history window for every queued request.
+        var area = new SessionPlaceService.Area(request.get("latitudeTenths").intValue(), request.get("longitudeTenths").intValue());
+        var visible = sessions();
+        if (java.util.stream.Stream.concat(visible.activeSessions().stream(), visible.recentLogins().stream())
+                .noneMatch(area::matches)) {
+            throw new BadRequestException();
+        }
+        return new PlaceResponse(sessionPlaceService.resolve(area).orElseThrow(() -> new WebApplicationException(502)));
     }
 
     @POST

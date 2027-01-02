@@ -567,10 +567,24 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
                 .body("deviceLocationCaptured", equalTo(false));
         given().cookie(SESSION_COOKIE, browser.sessionToken())
                 .when().get("/api/account/sessions").then().statusCode(200)
+                .body("placeLookupConfigured", equalTo(false))
                 .body("activeSessions.find { it.current }.deviceLatitude", equalTo(1.25f))
                 .body("activeSessions.find { it.current }.deviceLongitude", equalTo(-2.5f))
                 .body("activeSessions.find { it.current }.deviceLocationCapturedAt", notNullValue())
                 .body("activeSessions.find { it.sessionType == 'REMOTE' }.deviceLatitude", equalTo(null));
+
+        String path = "/api/account/sessions/place";
+        var area = Map.of("latitudeTenths", 13, "longitudeTenths", -25, "consent", true);
+        given().contentType("application/json").body(area).when().post(path).then().statusCode(401);
+        given().cookie(SESSION_COOKIE, browser.sessionToken()).contentType("application/json").body(area)
+                .when().post(path).then().statusCode(403);
+        given().cookie(SESSION_COOKIE, browser.sessionToken()).cookie(CSRF_COOKIE, browser.csrfToken())
+                .header(CSRF_HEADER, browser.csrfToken()).contentType("application/json")
+                .body(Map.of("latitudeTenths", 13, "longitudeTenths", -25))
+                .when().post(path).then().statusCode(400);
+        given().cookie(SESSION_COOKIE, browser.sessionToken()).cookie(CSRF_COOKIE, browser.csrfToken())
+                .header(CSRF_HEADER, browser.csrfToken()).contentType("application/json").body(area)
+                .when().post(path).then().statusCode(503);
     }
 
     @Test

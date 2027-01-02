@@ -419,6 +419,8 @@ Important host/access notes:
 - the `/remote` PWA install prompt also depends on the browser treating the HTTPS origin as trusted
 - browser geolocation prompts can fail or behave inconsistently on self-signed or otherwise untrusted HTTPS origins
 
+### Browser geolocation
+
 If **Share Device Location** fails on trusted HTTPS, inspect the document
 response for `/` or `/remote` in the browser's Network panel. Both bundled
 ingress modes send `Permissions-Policy: camera=(), geolocation=(self), microphone=()`.
@@ -434,8 +436,28 @@ location access to **Ask** for this site, then choose **Security → Sessions �
 Capture Now**. Resetting site permissions alone cannot change a document policy.
 
 Check **Security → Sessions** for the capture time and device coordinates.
-The bundled content security policy blocks external place-name lookups, so
-coordinates can appear without a city name. Geo-IP is independent.
+Displaying the list makes no external location request. **Open in Google Maps**
+asks before each navigation. Confirming shares the displayed coordinate pair
+and the browser's network address with Google. The link opens without a referrer
+or access to the originating window. Google may also recognize an existing login.
+Device capture, Google Maps and approximate Geo-IP are separate choices.
+
+To offer optional **Resolve places**, supply a [BigDataCloud server API key](https://www.bigdatacloud.com/docs/reverse-geocoding/reverse-geocode-to-city-api)
+as `BIGDATACLOUD_API_KEY` in the backend process environment and recreate the
+backend. Use a protected secret injector or a backend-only Compose override.
+Leave the variable unset to disable this feature. Use the [server API for stored
+coordinates](https://www.bigdatacloud.com/docs/article/why-is-reverse-geocoding-api-free)
+and review provider terms, quotas and data processing before enabling it.
+
+Each confirmation covers the displayed active sessions and recent logins once.
+InboxBridge rounds coordinates to 0.1° (about 11 km of latitude), combines
+duplicates and queries the provider sequentially. Results marked ≈ can identify
+the wrong town. Approximate locations are still sensitive. The provider can link
+the areas by time, server IP and API account. A home server may share the
+browser's public IP. No username, session ID, device IP field or accuracy is sent.
+Closing the view or cancelling stops remaining requests. Sent requests cannot
+be withdrawn. Labels are temporary. A busy server, the local limit of 30 requests
+per minute per instance or a provider failure stops the queue.
 
 If you already have your own certificates, replace:
 
@@ -460,7 +482,7 @@ The `Security -> Sessions` view now shows:
 - normal browser sessions and `/remote` sessions together
 - best-effort browser/device labels
 - approximate Geo-IP location when configured
-- optional device-reported location captured from the browser, including an `Open in Maps` action when coordinates are available
+- optional device-reported location captured from the browser, including an `Open in Google Maps` confirmation when coordinates are available
 
 ## Google Cloud Setup For Gmail API
 

@@ -2102,6 +2102,8 @@ function AppContent({ timings = DEFAULT_APP_TIMINGS }) {
               ) : (
                 <div aria-labelledby="security-sessions-tab" className="security-tab-panel" id="security-sessions-tabpanel" role="tabpanel">
                   <SessionsPanel
+                    key={`${session.id}:${session.currentSessionId}`}
+                    placeLookupConfigured={auth.sessionActivity.placeLookupConfigured}
                     activeSessions={auth.sessionActivity.activeSessions}
                     currentSessionCanRequestDeviceLocation={deviceLocation.supported}
                     currentSessionDeviceLocationError={deviceLocation.error}

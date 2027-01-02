@@ -444,6 +444,7 @@ Each visible session can now include:
 - best-effort browser and device labels parsed from `User-Agent`
 - Geo-IP data from the server-observed client address
 - an optional browser-reported device location captured explicitly from the client, stored separately from Geo-IP
+- session display stays local. Each Google Maps navigation requires separate confirmation. The optional authenticated, CSRF-protected `POST /api/account/sessions/place` requires consent and integer tenths of degrees matching the account's visible active or recent sessions. Only the server calls the fixed BigDataCloud HTTPS endpoint with those rounded values and an operator key. It discards the response after extracting city, subdivision and country and never populates the Geo-IP cache. See [location sharing](SETUP.md#browser-geolocation).
 
 That separation is deliberate: Geo-IP is server-observed and approximate, while browser geolocation is user-approved and device-reported. InboxBridge never overwrites one with the other.
 

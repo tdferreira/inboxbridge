@@ -47,12 +47,16 @@ export function clearLocalStorage() {
   }
 }
 
-export function createWorkspaceRouteFetch({ session, uiPreferences = {}, sessionActivityResponses = null, extensionSessions = [], adminDashboard = null }) {
+export function createWorkspaceRouteFetch(options) {
+  return vi.fn(createWorkspaceRouteHandler(options))
+}
+
+export function createWorkspaceRouteHandler({ session, uiPreferences = {}, sessionActivityResponses = null, extensionSessions = [], adminDashboard = null }) {
   let storedUiPreferences = { ...uiPreferences }
   let sessionActivityIndex = 0
   let storedExtensionSessions = [...extensionSessions]
 
-  return vi.fn(async (input, init = {}) => {
+  return async (input, init = {}) => {
     const url = String(input)
     const method = init.method || 'GET'
 
@@ -276,5 +280,5 @@ export function createWorkspaceRouteFetch({ session, uiPreferences = {}, session
     }
 
     throw new Error(`Unexpected request: ${method} ${url}`)
-  })
+  }
 }
