@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Ez nem kötelező. A rendszer csak az eszköz által most jelzett helyet rögzíti az aktuális bejelentkezési munkamenethez.",
   "deviceLocation.success": "Az eszköz helyét mentettük az aktuális munkamenethez.",
   "deviceLocation.errors.denied": "Az eszközön megtagadták a hozzáférést a helyadatokhoz.{detail}",
+  "deviceLocation.errors.policy": "Az oldal Permissions-Policy beállítása letiltja a helymegosztást. Kérje meg a rendszergazdát, hogy ellenőrizze a webszerver vagy a proxy beállításait.",
   "deviceLocation.errors.unavailable": "Az eszköz nem tudta meghatározni a helyét. Ellenőrizze, hogy az operációs rendszer és a böngésző helymeghatározási szolgáltatásai engedélyezve vannak-e és elérhetők-e.{detail}",
   "deviceLocation.errors.insecureContext": "A böngésző nem tekinti ezt az oldalt megbízható, biztonságos környezetnek a helyadatok eléréséhez. Ellenőrizze a HTTPS-tanúsítvány megbízhatóságát, majd jelentkezzen be újra.{detail}",
   "deviceLocation.errors.timeout": "A helyadatok lekérésének időkorlátja lejárt. Próbálja újra ott, ahol az eszköz erősebb helymeghatározó jelet fog.{detail}",

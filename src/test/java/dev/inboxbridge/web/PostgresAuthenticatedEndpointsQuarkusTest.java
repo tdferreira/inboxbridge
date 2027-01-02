@@ -543,6 +543,37 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
     }
 
     @Test
+    void browserDeviceLocationAppearsOnlyOnTheSharingSessionInSessions() {
+        var fixture = QuarkusTransaction.requiringNew().call(this::seedConfiguredMailboxUser);
+        BrowserSession browser = loginBrowser(fixture.username(), fixture.password());
+        RemoteBrowserSession remote = loginRemote(fixture.username(), fixture.password());
+        var sample = Map.of("latitude", 1.25, "longitude", -2.5, "accuracyMeters", 10.0);
+
+        given().cookie(SESSION_COOKIE, browser.sessionToken()).contentType("application/json").body(sample)
+                .when().post("/api/auth/session/device-location").then().statusCode(403);
+        given().cookie(SESSION_COOKIE, browser.sessionToken())
+                .when().get("/api/auth/me").then().statusCode(200)
+                .body("deviceLocationCaptured", equalTo(false));
+
+        given().cookie(SESSION_COOKIE, browser.sessionToken()).cookie(CSRF_COOKIE, browser.csrfToken())
+                .header(CSRF_HEADER, browser.csrfToken()).contentType("application/json").body(sample)
+                .when().post("/api/auth/session/device-location").then().statusCode(204);
+
+        given().cookie(SESSION_COOKIE, browser.sessionToken())
+                .when().get("/api/auth/me").then().statusCode(200)
+                .body("deviceLocationCaptured", equalTo(true));
+        given().cookie(REMOTE_SESSION_COOKIE, remote.sessionToken())
+                .when().get("/api/remote/auth/me").then().statusCode(200)
+                .body("deviceLocationCaptured", equalTo(false));
+        given().cookie(SESSION_COOKIE, browser.sessionToken())
+                .when().get("/api/account/sessions").then().statusCode(200)
+                .body("activeSessions.find { it.current }.deviceLatitude", equalTo(1.25f))
+                .body("activeSessions.find { it.current }.deviceLongitude", equalTo(-2.5f))
+                .body("activeSessions.find { it.current }.deviceLocationCapturedAt", notNullValue())
+                .body("activeSessions.find { it.sessionType == 'REMOTE' }.deviceLatitude", equalTo(null));
+    }
+
+    @Test
     void remoteSessionEndpointsPersistSessionMetadataOnPostgres() {
         BrowserSession browserSession = loginBrowserAsAdmin();
 

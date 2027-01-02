@@ -105,6 +105,8 @@ assert json.load(open(sys.argv[1])) == {'status':'UP'}
 PY
 }
 check_stack
+python3 "$root/scripts/security/test-runtime.py" --base-url "$base_url" --ca-file "$task_tmp/public-ca.crt" \
+  RuntimeSecurityTests.test_browser_permissions_policy
 curl --noproxy '*' --max-time 10 -fsS --cacert "$task_tmp/public-ca.crt" "$base_url/" > "$task_tmp/index.html"
 python3 - "$task_tmp/index.html" <<'PY'
 from pathlib import Path

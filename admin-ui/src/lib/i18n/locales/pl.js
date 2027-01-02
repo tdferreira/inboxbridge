@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "To opcjonalne. Zapisywana jest tylko bieżąca lokalizacja zgłoszona przez urządzenie w tej sesji po zalogowaniu.",
   "deviceLocation.success": "Zapisano lokalizację urządzenia dla bieżącej sesji.",
   "deviceLocation.errors.denied": "Odmówiono dostępu do lokalizacji na tym urządzeniu.{detail}",
+  "deviceLocation.errors.policy": "Zasada Permissions-Policy tej strony blokuje udostępnianie lokalizacji. Poproś administratora o sprawdzenie ustawień serwera WWW lub serwera proxy.",
   "deviceLocation.errors.unavailable": "Nie udało się ustalić bieżącej lokalizacji urządzenia. Sprawdź, czy usługi lokalizacyjne systemu i przeglądarki są włączone i dostępne.{detail}",
   "deviceLocation.errors.insecureContext": "Przeglądarka nie uznaje bieżącej strony za bezpieczną na potrzeby dostępu do lokalizacji. Sprawdź, czy certyfikat HTTPS jest zaufany, i zaloguj się ponownie.{detail}",
   "deviceLocation.errors.timeout": "Upłynął limit czasu na ustalenie lokalizacji urządzenia. Spróbuj ponownie w miejscu o lepszym sygnale.{detail}",

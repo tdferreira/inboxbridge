@@ -15,6 +15,12 @@ describe('release updates', () => {
     expect(RELEASE_CACHE_TTL_MS).toBe(24 * 60 * 60 * 1000)
   })
 
+  it('does not cache a failed update check when the document policy blocks GitHub', async () => {
+    const fetcher = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(checkForReleaseUpdate('0.8.8', fetcher)).resolves.toBeNull()
+    expect(window.localStorage.getItem('inboxbridge.releaseUpdate')).toBeNull()
+  })
+
   it('returns only a trusted newer GitHub release', async () => {
     const fetcher = vi.fn().mockResolvedValue({
       ok: true,

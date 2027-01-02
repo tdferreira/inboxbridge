@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Cette option est facultative et enregistre uniquement la position fournie par cet appareil pour la session connectée actuelle.",
   "deviceLocation.success": "La localisation de cet appareil a été enregistrée pour la session actuelle.",
   "deviceLocation.errors.denied": "L’autorisation de localisation a été refusée sur cet appareil.{detail}",
+  "deviceLocation.errors.policy": "La règle Permissions-Policy de cette page bloque le partage de position. Demandez à votre administrateur de vérifier les paramètres du serveur web ou du proxy.",
   "deviceLocation.errors.unavailable": "Cet appareil n’a pas pu déterminer sa position actuelle.{detail}",
   "deviceLocation.errors.insecureContext": "Ce navigateur ne considère pas cette page comme un contexte sécurisé de confiance pour l’accès à votre position. Vérifiez que le certificat HTTPS est approuvé, puis reconnectez-vous.{detail}",
   "deviceLocation.errors.timeout": "La demande de localisation de cet appareil a expiré.{detail}",

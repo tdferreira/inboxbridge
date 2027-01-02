@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Tai neprivaloma. Įrašoma tik šiam prisijungimo seansui įrenginio nurodyta dabartinė vieta.",
   "deviceLocation.success": "Įrenginio vieta įrašyta šiam seansui.",
   "deviceLocation.errors.denied": "Šiame įrenginyje neleista pasiekti vietos duomenų.{detail}",
+  "deviceLocation.errors.policy": "Šio puslapio Permissions-Policy neleidžia bendrinti vietos. Paprašykite administratoriaus patikrinti žiniatinklio arba tarpinio serverio nuostatas.",
   "deviceLocation.errors.unavailable": "Įrenginiui nepavyko nustatyti dabartinės vietos. Patikrinkite, ar įjungtos ir pasiekiamos operacinės sistemos ir naršyklės vietos nustatymo paslaugos.{detail}",
   "deviceLocation.errors.insecureContext": "Naršyklė nelaiko šio puslapio pakankamai saugiu, kad leistų pasiekti vietos duomenis. Įsitikinkite, kad HTTPS sertifikatas patikimas, ir prisijunkite iš naujo.{detail}",
   "deviceLocation.errors.timeout": "Baigėsi įrenginio vietos užklausos laikas. Bandykite dar kartą ten, kur vietos nustatymo signalas stipresnis.{detail}",

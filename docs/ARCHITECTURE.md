@@ -437,6 +437,13 @@ Each visible session can now include:
 
 That separation is deliberate: Geo-IP is server-observed and approximate, while browser geolocation is user-approved and device-reported. InboxBridge never overwrites one with the other.
 
+Both Nginx ingress profiles use the final URI after SPA routing to select one
+`Permissions-Policy` header. Only `/index.html`, including the workspace and
+`/remote` routes that resolve to it, permits same-origin geolocation. Static
+assets and API responses deny geolocation. Camera and microphone remain
+disabled throughout. The Quarkus API filter retains its own restrictive
+policy for direct responses.
+
 The remote surface now has its own persisted `remote_session` model, remote-only
 cookies/CSRF token pair, optional bearer service-token auth, and a dedicated
 request filter. The filter intentionally reads only the single `remote.enabled`

@@ -409,6 +409,73 @@ describe('App', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/auth/session/device-location', expect.any(Object)))
   })
 
+  it('lets a user retry from Sessions after denying and resetting location permission', async () => {
+    const permission = { state: 'prompt', onchange: null }
+    const query = Promise.withResolvers()
+    const getCurrentPosition = vi.fn()
+    vi.stubGlobal('navigator', {
+      language: 'en',
+      userAgent: navigator.userAgent,
+      geolocation: { getCurrentPosition },
+      permissions: { query: vi.fn().mockReturnValue(query.promise) }
+    })
+    const session = {
+      id: 21, currentSessionId: 71, username: 'alice', role: 'USER', approved: true,
+      mustChangePassword: false, passkeyCount: 0, passwordConfigured: true, deviceLocationCaptured: false
+    }
+    const baseFetch = createWorkspaceRouteFetch({ session })
+    const save = vi.fn()
+    vi.stubGlobal('fetch', async (url, init) => {
+      if (url === '/api/auth/session/device-location') {
+        save(init.method, JSON.parse(init.body))
+        return new Response(null, { status: 204 })
+      }
+      if (url === '/api/account/sessions') {
+        const current = { id: 71, current: true, sessionType: 'BROWSER', loginMethod: 'PASSWORD' }
+        if (save.mock.calls.length) {
+          current.deviceLocationCapturedAt = '2026-03-30T12:03:00Z'
+          current.deviceLocationLabel = '1.25, -2.5 (±10 m)'
+        }
+        return jsonResponse({ activeSessions: [current], recentLogins: [] })
+      }
+      return baseFetch(url, init)
+    })
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Share Device Location' }))
+    // The prompt can render before the asynchronous permission subscription is ready.
+    await act(async () => { query.resolve(permission) })
+    await waitFor(() => expect(permission.onchange).toBeTypeOf('function'))
+    await act(async () => {
+      permission.state = 'denied'
+      permission.onchange()
+      getCurrentPosition.mock.calls[0][1]({ code: 1, message: 'User denied Geolocation' })
+    })
+    expect(await screen.findByText(/Location permission was denied/)).toBeInTheDocument()
+    act(() => {
+      permission.state = 'prompt'
+      permission.onchange()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Security' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Sessions' }))
+    const retry = await screen.findByRole('button', { name: 'Capture Now' })
+    expect(screen.queryAllByText(/Location permission was denied/)).toHaveLength(0)
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1)
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.click(retry)
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      permission.state = 'granted'
+      permission.onchange()
+      getCurrentPosition.mock.calls[1][0]({ coords: { latitude: 1.25, longitude: -2.5, accuracy: 10 } })
+    })
+    expect(await screen.findByText('1.25, -2.5 (±10 m)')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Capture Now' })).not.toBeInTheDocument()
+    expect(getCurrentPosition).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenCalledExactlyOnceWith('POST', { latitude: 1.25, longitude: -2.5, accuracyMeters: 10 })
+  })
+
   it('keeps layout editing active after moving a section from the workspace controls', async () => {
     const fetchMock = createWorkspaceRouteFetch({
       session: {

@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Ovo je neobavezno. Bilježi se samo trenutačna lokacija koju uređaj prijavi za ovu aktivnu sesiju.",
   "deviceLocation.success": "Lokacija ovog uređaja spremljena je za trenutačnu sesiju.",
   "deviceLocation.errors.denied": "Na ovom je uređaju odbijen pristup lokaciji.{detail}",
+  "deviceLocation.errors.policy": "Pravilo Permissions-Policy ove stranice blokira dijeljenje lokacije. Zamolite administratora da provjeri postavke web-poslužitelja ili proxyja.",
   "deviceLocation.errors.unavailable": "Uređaj nije uspio utvrditi trenutačnu lokaciju. Provjerite jesu li lokacijske usluge sustava i preglednika uključene i dostupne.{detail}",
   "deviceLocation.errors.insecureContext": "Preglednik ovu stranicu ne smatra pouzdanim sigurnim okruženjem za pristup lokaciji. Provjerite je li HTTPS certifikat pouzdan pa se ponovno prijavite.{detail}",
   "deviceLocation.errors.timeout": "Isteklo je vrijeme za dohvat lokacije ovog uređaja. Pokušajte ponovno na mjestu s boljim signalom za određivanje lokacije.{detail}",

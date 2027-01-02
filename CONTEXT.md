@@ -1370,7 +1370,9 @@ Current live config issue in this workspace:
 - Approximate session location is now resolved only on new sign-ins, never on every request. The current backend strategy is: one primary Geo-IP provider, aggressive cache-by-IP in PostgreSQL, and ordered fallback providers only when the primary is down or rate-limited. The default chain is `IPWHOIS -> IPAPI_CO -> IP_API`, with optional `IPINFO_LITE` when a token is configured. Those Geo-IP settings are now also overridable from `Administration -> Authentication Security`. If Geo-IP is not configured, the UI still shows the explicit “location unavailable” notice instead of inventing a location.
 - the admin Geo-IP editor now uses a primary-provider dropdown plus a chip/tag fallback input, and each provider is represented by a readiness card that can show provider-specific configuration requirements, docs, and terms links; providers that need credentials (currently `IPINFO_LITE`) remain disabled until those secrets are configured through secure storage
 - browser/device geolocation is now an optional second session signal, captured only when the user explicitly allows it from the main app or `/remote`; it is stored separately from the Geo-IP label on both `user_session` and `remote_session`, exposed through the shared Sessions tab, and should never overwrite or masquerade as the server-observed Geo-IP location
-- when a session has browser-reported latitude/longitude, the admin UI now does a best-effort client-side reverse-geocode to show a friendlier device-reported place label and exposes an `Open in Maps` link; that guessed label is a convenience hint only and does not replace the stored raw device-location sample
+- Issue #147 affected both ingress modes and every SPA entry point. The shared Nginx map grants `geolocation=(self)` only for the resolved `/index.html` document. Both release smoke tests and the local runtime check verify the policy on the main, remote and localized routes, with geolocation denied on APIs and assets and camera/microphone disabled throughout.
+- The shared location hook distinguishes a detected document policy block from a declined prompt, scopes dismissal and pending work by `currentSessionId` and avoids duplicate requests during a grant. Withdrawing permission cancels automatic retries. Resetting from denied to prompt clears the old denial and waits for an explicit request such as **Security → Sessions → Capture Now**.
+- The bundled CSP blocks the browser's external reverse-geocoding and GitHub release requests as well as Turnstile and hCaptcha scripts. Sessions falls back to coordinates and offers `Open in Maps`. Use self-hosted ALTCHA with the stock policy. Allowing third-party access requires a separate privacy and security decision.
 - the Sessions tab now distinguishes `not captured yet` for the current browser session from older `not shared` sessions, and exposes an inline retry capture action there so a dismissed or missed banner prompt does not strand the user without a way to save the device location
 - both the main app and `/remote` now auto-capture device location only when the browser already reports geolocation permission as granted; browsers that still require a user gesture, especially mobile browsers, keep the explicit `Share Device Location` button as the reliable capture path, and the geolocation flow still retries with a lower-accuracy lookup when the first high-accuracy request fails
 - passkeys are viable only on `localhost` or a real hostname/domain configured in `SECURITY_PASSKEY_*`; the admin UI now treats raw IP hosts such as `192.0.2.10` as non-passkey-capable and shows explicit guidance instead of letting WebAuthn fail with browser `effective domain` errors
@@ -1500,8 +1502,11 @@ correct tooltips and backend timezone buckets.
 Validation: 772 backend tests and 660 frontend tests passed on the previous
 upstream base; GreenMail covers renewal, reconnect, missing-notification recovery
 and live reconfiguration. PostgreSQL covers V74/V75. Actual provider behavior and
-browser CA trust remain separate operator checks. Python 3.13 rejects existing
-local CAs without Key Usage; no certificate-validation bypass was introduced.
+browser CA trust remain separate operator checks. Strict clients such as Python
+3.13 reject older local CAs without Key Usage. New bootstrap CAs declare critical
+certificate and CRL signing usage and a path length of zero. Reuse existing CA
+pairs. The disposable bootstrap test checks all three server chains with strict
+X.509 verification and hostname matching. Never bypass validation for a legacy CA.
 
 ## Container release contribution
 

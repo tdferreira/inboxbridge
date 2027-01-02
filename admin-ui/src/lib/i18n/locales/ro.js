@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Acest pas este opțional. Se înregistrează doar poziția curentă raportată de dispozitiv pentru această sesiune autentificată.",
   "deviceLocation.success": "Locația dispozitivului a fost salvată pentru sesiunea curentă.",
   "deviceLocation.errors.denied": "Accesul la locație a fost refuzat pe acest dispozitiv.{detail}",
+  "deviceLocation.errors.policy": "Politica Permissions-Policy a acestei pagini blochează partajarea locației. Cereți administratorului să verifice setările serverului web sau ale serverului proxy.",
   "deviceLocation.errors.unavailable": "Dispozitivul nu și-a putut determina locația curentă. Verifică dacă serviciile de localizare ale sistemului de operare și ale browserului sunt activate și disponibile.{detail}",
   "deviceLocation.errors.insecureContext": "Browserul nu consideră pagina curentă un mediu sigur pentru accesul la locație. Verifică dacă certificatul HTTPS este de încredere, apoi autentifică-te din nou.{detail}",
   "deviceLocation.errors.timeout": "A expirat timpul de așteptare pentru locația dispozitivului. Încearcă din nou într-un loc cu semnal de localizare mai bun.{detail}",

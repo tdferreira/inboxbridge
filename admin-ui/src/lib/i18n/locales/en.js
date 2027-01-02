@@ -158,6 +158,7 @@ const dictionary = {
   "deviceLocation.note": "This is optional and only records the current device-reported position for this signed-in session.",
   "deviceLocation.success": "This device location was saved for the current session.",
   "deviceLocation.errors.denied": "Location permission was denied on this device.{detail}",
+  "deviceLocation.errors.policy": "This page’s Permissions-Policy blocks location sharing. Ask your administrator to check the web server or proxy settings.",
   "deviceLocation.errors.unavailable": "This device could not determine its current location. Check that OS/browser location services are enabled and available.{detail}",
   "deviceLocation.errors.insecureContext": "This browser is not treating the current page as a trusted secure context for location access. Make sure the HTTPS certificate is trusted, then sign in again.{detail}",
   "deviceLocation.errors.timeout": "This device location request timed out. Try again where the device has a clearer location signal.{detail}",

@@ -157,6 +157,7 @@ const dictionary = {
   "deviceLocation.note": "Tá sé seo roghnach. Ní thaifeadtar ach an suíomh reatha a thuairiscíonn an gléas don seisiún sínithe isteach seo.",
   "deviceLocation.success": "Sábháladh suíomh an ghléis seo don seisiún reatha.",
   "deviceLocation.errors.denied": "Diúltaíodh cead rochtana ar an suíomh ar an ngléas seo.{detail}",
+  "deviceLocation.errors.policy": "Cuireann Permissions-Policy an leathanaigh seo bac ar chomhroinnt suímh. Iarr ar an riarthóir socruithe an fhreastalaí gréasáin nó an tseachfhreastalaí a sheiceáil.",
   "deviceLocation.errors.unavailable": "Níorbh fhéidir leis an ngléas seo a shuíomh reatha a aimsiú. Seiceáil go bhfuil seirbhísí suímh an chórais oibriúcháin nó an bhrabhsálaí cumasaithe agus ar fáil.{detail}",
   "deviceLocation.errors.insecureContext": "Ní mheasann an brabhsálaí seo gur comhthéacs slán iontaofa é an leathanach reatha chun rochtain a fháil ar an suíomh. Cinntigh go bhfuil muinín aige as an deimhniú HTTPS agus sínigh isteach arís.{detail}",
   "deviceLocation.errors.timeout": "Chuaigh an t-iarratas ar shuíomh an ghléis thar am. Bain triail eile as in áit a bhfuil comhartha suímh níos soiléire ag an ngléas.{detail}",

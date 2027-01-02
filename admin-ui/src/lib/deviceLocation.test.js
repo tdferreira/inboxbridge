@@ -7,6 +7,11 @@ describe('deviceLocation', () => {
     )
   })
 
+  it('still shows coordinates when the document policy blocks reverse geocoding', async () => {
+    vi.spyOn(window, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(guessDeviceLocationLabel(1.25, -2.5)).resolves.toBe('1.25000, -2.50000')
+  })
+
   it('formats a friendly label from reverse-geocode results', async () => {
     vi.spyOn(window, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({
