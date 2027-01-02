@@ -210,6 +210,28 @@ stop the stack and investigate before overwriting it. Restoring an older dump
 over a newer live schema can discard data. After recovery, confirm the expected InboxBridge version, users, source
 accounts, and recent import history before allowing normal polling to resume.
 
+## Release notices
+
+Both sign-in pages and Preferences display the installed UI version offline.
+Opening the **GitHub Releases** link visits GitHub in your browser. GitHub can
+see the visitor's network address and may recognize their GitHub account.
+
+Administrators can use **Preferences → Check for updates** for one server check,
+or enable **Check daily for this installation**. The checkbox affects all
+administrators and defaults to off. Changing the setting saves it immediately.
+Turning it off stops future scheduled requests. A check already sent cannot be
+withdrawn. The setting is stored in PostgreSQL and survives restarts and full
+database restores.
+
+The server contacts GitHub over HTTPS. GitHub sees the server's outbound IP,
+a generic InboxBridge client name and request timing. The request excludes the
+installed version, credentials, browser headers and instance identifiers. All
+administrators share a 24-hour result, including for manual checks. A failure
+shows **Unavailable** and delays the next eligible request by 15 minutes,
+doubling up to six hours. Manual checks respect this delay. When enabled, the
+scheduler checks eligibility every 15 minutes. A newer stable release produces
+an administrator notification. No check downloads or installs a release.
+
 ## Upgrade An Existing Installation
 
 Read the [upgrade checklist and PostgreSQL version guidance](UPGRADE.md)

@@ -57,7 +57,7 @@ import { readStoredTimeZonePreference, resolveEffectiveTimeZone, resetCurrentFor
 import { DATE_FORMAT_AUTO, formatDate, resetCurrentFormattingDateFormat, setCurrentFormattingDateFormat } from '@/lib/formatters'
 import { applyDocumentTheme, readStoredThemePreference } from '@/lib/themePreferences'
 import { applicationVersion } from '@/shared/components/ApplicationVersion'
-import { checkForReleaseUpdate } from '@/lib/releaseUpdate'
+import { useReleaseChecks } from '@/features/admin/hooks/useReleaseChecks'
 
 const DEFAULT_AUTH_SECURITY_FORM = {
   loginFailureThresholdOverride: '',
@@ -282,7 +282,6 @@ function AppContent({ timings = DEFAULT_APP_TIMINGS }) {
   const [authSecuritySettingsForm, setAuthSecuritySettingsForm] = useState(DEFAULT_AUTH_SECURITY_FORM)
   const [authSecuritySettingsDirty, setAuthSecuritySettingsDirty] = useState(false)
   const [dismissedPersistentNotifications, setDismissedPersistentNotifications] = useState({})
-  const [releaseUpdate, setReleaseUpdate] = useState(null)
   const [language, setLanguage] = useState(() => normalizeLocale(window.localStorage.getItem('inboxbridge.language') || navigator.language))
   const [showSystemOAuthAppsDialog, setShowSystemOAuthAppsDialog] = useState(false)
   const [showAuthSecurityDialog, setShowAuthSecurityDialog] = useState(false)
@@ -336,6 +335,8 @@ function AppContent({ timings = DEFAULT_APP_TIMINGS }) {
     t
   })
   const isAdmin = session?.role === 'ADMIN'
+  const releaseChecks = useReleaseChecks(session, applicationVersion)
+  const releaseUpdate = releaseChecks?.update
   const workspaceRoute = useMemo(() => resolveWorkspaceRoute(location.pathname), [location.pathname])
   const adminWorkspace = isAdmin && workspaceRoute.workspace === 'admin' ? 'admin' : 'user'
   const layout = useWorkspacePreferencesController({
@@ -1233,19 +1234,6 @@ function AppContent({ timings = DEFAULT_APP_TIMINGS }) {
   }, [session?.id])
 
   useEffect(() => {
-    if (!session?.id) {
-      setReleaseUpdate(null)
-      return
-    }
-    if (import.meta.env.MODE === 'test') return undefined
-    let cancelled = false
-    void checkForReleaseUpdate(applicationVersion).then((update) => {
-      if (!cancelled) setReleaseUpdate(update)
-    })
-    return () => { cancelled = true }
-  }, [session?.id])
-
-  useEffect(() => {
     selectedUserLoaderRef.current = userManagement.loadSelectedUserConfiguration
   }, [userManagement.loadSelectedUserConfiguration])
 
@@ -1944,6 +1932,7 @@ function AppContent({ timings = DEFAULT_APP_TIMINGS }) {
 
         {showPreferencesDialog ? (
           <PreferencesDialog
+            releaseChecks={releaseChecks}
             canHideQuickSetup={activeCanHideQuickSetup}
             detectedTimeZone={detectedTimeZone}
             layoutEditEnabled={uiPreferences.layoutEditEnabled}

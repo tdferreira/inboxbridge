@@ -23,12 +23,14 @@ Start with [`admin-ui/README.md`](../../../admin-ui/README.md), [`CONTEXT.md`](.
 - Treat `PillboxInput` as the shared multi-value picker for folder-like inputs. Keep its desktop floating-combobox behavior, real-touch native-picker behavior, keyboard navigation, and mobile touch-target sizing coherent across callers instead of re-implementing picker logic inside feature dialogs.
 - Preserve the current source-detail diagnostics surface in `EmailAccountListItem`: operators can now inspect destination identity, POP/IMAP checkpoints, throttle state, IMAP IDLE watcher health, persisted poll audit fields, and explicit runtime alerts from the normal UI.
 - Match existing styling and UX patterns unless the user explicitly asks for a broader redesign.
+- Keep version display and session coordinates local. Require separate confirmation for each Maps navigation and each optional batch of rounded areas. Only the server can contact the place or release API. Release status reads never initiate checks.
 
 ## Testing expectations
 
 - Add or update Vitest coverage for behavior changes, especially component rendering, translated copy, controller flows, and regression-prone interactive states.
 - When copy or localization changes, verify the affected keys exist across supported locales.
 - When changing localized routing, workspace switching, or language selection behavior, update the `App.test.jsx` / `workspaceRoutes.test.js` regression coverage that protects localized path rewriting.
+- For location or release privacy changes, run the [browser privacy regression](../../../dev/README.md#browser-privacy-regression) on the rebuilt stack with intercepted external requests.
 - Exercise every user and admin alias under both roles. Run `./scripts/dev security-runtime` against the fresh development port to verify the deployed SPA fallback for the same catalog.
 - When changing `PillboxInput`, cover both real-touch/native-picker expectations and desktop/mobile-emulation fallback behavior so desktop dev tools emulation does not accidentally regress into touch-only flows.
 

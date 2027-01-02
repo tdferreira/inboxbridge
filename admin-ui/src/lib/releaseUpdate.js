@@ -1,54 +1,30 @@
-const RELEASE_ENDPOINT = 'https://api.github.com/repos/tdferreira/inboxbridge/releases/latest'
-const RELEASE_CACHE_KEY = 'inboxbridge.releaseUpdate'
-export const RELEASE_CACHE_TTL_MS = 24 * 60 * 60 * 1000
+export const releasesUrl = 'https://github.com/tdferreira/inboxbridge/releases'
+const versionPattern = /^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/
+
+function parseVersion(value) {
+  const match = typeof value === 'string' && versionPattern.exec(value)
+  return match ? match.slice(1).map(Number) : null
+}
 
 export function isNewerRelease(currentVersion, candidateVersion) {
   const current = parseVersion(currentVersion)
   const candidate = parseVersion(candidateVersion)
   if (!current || !candidate) return false
-  return candidate.some((part, index) => part !== current[index] && part > current[index])
-}
-
-export async function checkForReleaseUpdate(currentVersion, fetcher = window.fetch.bind(window)) {
-  const cached = readCache()
-  if (cached) return toUpdate(currentVersion, cached)
-
-  try {
-    const response = await fetcher(RELEASE_ENDPOINT, { headers: { Accept: 'application/vnd.github+json' } })
-    if (!response.ok) return null
-    const release = await response.json()
-    const latestVersion = String(release?.tag_name || '').replace(/^v/, '')
-    const releaseUrl = String(release?.html_url || '')
-    if (!parseVersion(latestVersion) || !isTrustedReleaseUrl(releaseUrl)) return null
-    const value = { latestVersion, releaseUrl, checkedAt: Date.now() }
-    window.localStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify(value))
-    return toUpdate(currentVersion, value)
-  } catch {
-    return null
+  for (let i = 0; i < current.length; i++) {
+    if (candidate[i] !== current[i]) return candidate[i] > current[i]
   }
+  return false
 }
 
-function readCache() {
-  try {
-    const cached = JSON.parse(window.localStorage.getItem(RELEASE_CACHE_KEY) || 'null')
-    if (!cached || Date.now() - cached.checkedAt > RELEASE_CACHE_TTL_MS) return null
-    return cached
-  } catch {
-    return null
+export function parseReleaseStatus(payload, now = Date.now()) {
+  if (typeof payload?.automatic !== 'boolean') throw new Error('Invalid release settings')
+  const { latestVersion, checkedAt, automatic, retryAt } = payload
+  if (latestVersion == null && checkedAt == null) return { automatic, unavailable: Boolean(retryAt) }
+  const timestamp = Date.parse(checkedAt)
+  const expires = timestamp + 24 * 60 * 60 * 1000
+  if (!parseVersion(latestVersion) || !Number.isFinite(timestamp) || timestamp > now || expires <= now) {
+    return { automatic, unavailable: true }
   }
-}
-
-function toUpdate(currentVersion, release) {
-  return isNewerRelease(currentVersion, release.latestVersion)
-    ? { currentVersion, ...release }
-    : null
-}
-
-function parseVersion(value) {
-  const match = String(value || '').match(/^v?(\d+)\.(\d+)\.(\d+)$/)
-  return match ? match.slice(1).map(Number) : null
-}
-
-function isTrustedReleaseUrl(value) {
-  return /^https:\/\/github\.com\/tdferreira\/inboxbridge\/releases\/tag\/v\d+\.\d+\.\d+$/.test(value)
+  // Never use a URL from a response or the legacy browser cache.
+  return { latestVersion, automatic, checkedAt, expires, releaseUrl: `${releasesUrl}/tag/v${latestVersion}` }
 }
