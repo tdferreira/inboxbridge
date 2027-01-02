@@ -55,6 +55,16 @@ class SessionPlaceServiceTest {
     }
 
     @Test
+    void rejectsMalformedCredentialsBeforeBuildingTheProviderRequest() {
+        for (String invalid : List.of("", " ", "synthetic\r\nvalue", "synthetic\t", "x".repeat(513))) {
+            service.key = Optional.of(invalid);
+            assertFalse(service.configured());
+            assertTrue(service.resolve(area).isEmpty());
+        }
+        verifyNoInteractions(service.client);
+    }
+
+    @Test
     void capsEvenUnsuccessfulRequests() {
         for (int i = 0; i < 30; i++) assertTrue(service.resolve(area).isEmpty());
         assertEquals(429, assertThrows(WebApplicationException.class, () -> service.resolve(area)).getResponse().getStatus());

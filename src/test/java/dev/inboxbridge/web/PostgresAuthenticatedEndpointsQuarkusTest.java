@@ -54,6 +54,8 @@ import dev.inboxbridge.persistence.UserSessionRepository;
 import dev.inboxbridge.persistence.UserUiPreference;
 import dev.inboxbridge.persistence.UserUiPreferenceRepository;
 import dev.inboxbridge.service.admin.AppUserService;
+import dev.inboxbridge.service.auth.SessionPlaceService;
+import org.mockito.Mockito;
 import dev.inboxbridge.service.security.SecretEncryptionService;
 import dev.inboxbridge.testsupport.LocalSecretStorageTestResource;
 import dev.inboxbridge.testsupport.PostgresQuarkusTestProfile;
@@ -585,6 +587,25 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
         given().cookie(SESSION_COOKIE, browser.sessionToken()).cookie(CSRF_COOKIE, browser.csrfToken())
                 .header(CSRF_HEADER, browser.csrfToken()).contentType("application/json").body(area)
                 .when().post(path).then().statusCode(503);
+
+        var places = Mockito.mock(SessionPlaceService.class);
+        io.quarkus.test.junit.QuarkusMock.installMockForType(places, SessionPlaceService.class);
+        Mockito.when(places.configured()).thenReturn(true);
+        var visible = new SessionPlaceService.Area(13, -25);
+        Mockito.when(places.resolve(visible)).thenReturn(java.util.Optional.of("Example"));
+        for (var rejected : List.of(
+                Map.of("latitudeTenths", 13, "longitudeTenths", -25, "consent", false),
+                Map.of("latitudeTenths", 13, "longitudeTenths", -25, "consent", "true"),
+                Map.of("latitudeTenths", 14, "longitudeTenths", -25, "consent", true))) {
+            given().cookie(SESSION_COOKIE, browser.sessionToken()).cookie(CSRF_COOKIE, browser.csrfToken())
+                    .header(CSRF_HEADER, browser.csrfToken()).contentType("application/json").body(rejected)
+                    .when().post(path).then().statusCode(400);
+        }
+        Mockito.verify(places, Mockito.never()).resolve(Mockito.any());
+        given().cookie(SESSION_COOKIE, browser.sessionToken()).cookie(CSRF_COOKIE, browser.csrfToken())
+                .header(CSRF_HEADER, browser.csrfToken()).contentType("application/json").body(area)
+                .when().post(path).then().statusCode(200).body("place", equalTo("Example"));
+        Mockito.verify(places).resolve(visible);
     }
 
     @Test
