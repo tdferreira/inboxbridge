@@ -2,6 +2,7 @@ package dev.inboxbridge.service.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.inboxbridge.service.http.ExternalJsonClient;
+import dev.inboxbridge.dto.AccountSessionView;
 import jakarta.ws.rs.WebApplicationException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -22,6 +23,21 @@ class SessionPlaceServiceTest {
     SessionPlaceServiceTest() {
         service.client = mock(ExternalJsonClient.class);
         service.key = Optional.of("synthetic");
+    }
+
+    @Test
+    void derivesOnlyValidAreasFromServerSamplesWithTheSameRoundingAsTheBrowser() {
+        var sample = mock(AccountSessionView.class);
+        when(sample.deviceLatitude()).thenReturn(1.25);
+        when(sample.deviceLongitude()).thenReturn(-2.55);
+        assertEquals(area, SessionPlaceService.Area.from(sample).orElseThrow());
+        for (Double invalid : new Double[] {null, Double.NaN, Double.POSITIVE_INFINITY, -90.1, 91.0}) {
+            when(sample.deviceLatitude()).thenReturn(invalid);
+            assertTrue(SessionPlaceService.Area.from(sample).isEmpty());
+        }
+        when(sample.deviceLatitude()).thenReturn(0.0);
+        when(sample.deviceLongitude()).thenReturn(-180.1);
+        assertTrue(SessionPlaceService.Area.from(sample).isEmpty());
     }
 
     @Test

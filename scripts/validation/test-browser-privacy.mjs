@@ -111,7 +111,14 @@ async function verify(engine) {
     }
     assert.deepEqual(lookups, [])
     assert.deepEqual(external, [])
-    assert.deepEqual(blocked.filter(uri => !uri.startsWith('https://api.github.com')), [])
+    // CSP reports may strip a cross-origin URI to its origin. Allow only the existing
+    // release check, never another host that happens to start with the same characters.
+    const releaseCheck = new Set([
+      'https://api.github.com',
+      'https://api.github.com/',
+      'https://api.github.com/repos/tdferreira/inboxbridge/releases/latest'
+    ])
+    assert.deepEqual(blocked.filter(uri => !releaseCheck.has(uri)), [])
     await button('Resolve places').click()
     await dialog.getByRole('button', { name: 'Resolve places' }).click()
     await page.getByText('≈ Example').nth(2).waitFor()

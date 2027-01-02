@@ -38,11 +38,14 @@ public class SessionPlaceService {
     }
 
     public record Area(int latitudeTenths, int longitudeTenths) {
-        public boolean matches(AccountSessionView sample) {
-            return sample.deviceLatitude() != null && sample.deviceLongitude() != null
-                    && Math.abs(sample.deviceLatitude()) <= 90 && Math.abs(sample.deviceLongitude()) <= 180
-                    && latitudeTenths == Math.round(sample.deviceLatitude() * 10)
-                    && longitudeTenths == Math.round(sample.deviceLongitude() * 10);
+        public static Optional<Area> from(AccountSessionView sample) {
+            Double latitude = sample.deviceLatitude();
+            Double longitude = sample.deviceLongitude();
+            if (latitude == null || longitude == null || !Double.isFinite(latitude) || !Double.isFinite(longitude)
+                    || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+                return Optional.empty();
+            }
+            return Optional.of(new Area((int) Math.round(latitude * 10), (int) Math.round(longitude * 10)));
         }
     }
 
