@@ -1506,8 +1506,11 @@ correct tooltips and backend timezone buckets.
 Validation: 772 backend tests and 660 frontend tests passed on the previous
 upstream base; GreenMail covers renewal, reconnect, missing-notification recovery
 and live reconfiguration. PostgreSQL covers V74/V75. Actual provider behavior and
-browser CA trust remain separate operator checks. Python 3.13 rejects existing
-local CAs without Key Usage; no certificate-validation bypass was introduced.
+browser CA trust remain separate operator checks. Strict clients such as Python
+3.13 reject older local CAs without Key Usage. New bootstrap CAs declare critical
+certificate and CRL signing usage and a path length of zero. Reuse existing CA
+pairs. The disposable bootstrap test checks all three server chains with strict
+X.509 verification and hostname matching. Never bypass validation for a legacy CA.
 
 ## Container release contribution
 

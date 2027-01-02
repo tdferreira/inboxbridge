@@ -21,9 +21,13 @@ TLS_BACKEND_CERT_HOSTNAMES="${TLS_BACKEND_CERT_HOSTNAMES:-}"
 TLS_POSTGRES_CERT_HOSTNAMES="${TLS_POSTGRES_CERT_HOSTNAMES:-}"
 
 if [ ! -f /certs/ca.key ] || [ ! -f /certs/ca.crt ]; then
+  # This CA signs service certificates directly. Strict X.509 clients require
+  # explicit certificate-signing usage. Existing CA pairs keep their identity.
   openssl genrsa -out /certs/ca.key 4096 >/dev/null 2>&1
   openssl req -x509 -new -nodes -key /certs/ca.key -sha256 -days 3650 \
     -subj "/CN=InboxBridge Local CA" \
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -out /certs/ca.crt >/dev/null 2>&1
 fi
 
