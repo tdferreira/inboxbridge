@@ -411,12 +411,13 @@ describe('App', () => {
 
   it('lets a user retry from Sessions after denying and resetting location permission', async () => {
     const permission = { state: 'prompt', onchange: null }
+    const query = Promise.withResolvers()
     const getCurrentPosition = vi.fn()
     vi.stubGlobal('navigator', {
       language: 'en',
       userAgent: navigator.userAgent,
       geolocation: { getCurrentPosition },
-      permissions: { query: vi.fn().mockResolvedValue(permission) }
+      permissions: { query: vi.fn().mockReturnValue(query.promise) }
     })
     const session = {
       id: 21, currentSessionId: 71, username: 'alice', role: 'USER', approved: true,
@@ -442,6 +443,9 @@ describe('App', () => {
 
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Share Device Location' }))
+    // The prompt can render before the asynchronous permission subscription is ready.
+    await act(async () => { query.resolve(permission) })
+    await waitFor(() => expect(permission.onchange).toBeTypeOf('function'))
     await act(async () => {
       permission.state = 'denied'
       permission.onchange()
