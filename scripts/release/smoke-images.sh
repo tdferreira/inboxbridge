@@ -113,6 +113,8 @@ from pathlib import Path
 import sys
 assert '<html' in Path(sys.argv[1]).read_text()
 PY
+python3 "$root/scripts/security/test-runtime.py" --base-url "$base_url" --ca-file "$task_tmp/public-ca.crt" \
+  RuntimeSecurityTests.test_workspace_deep_links
 for service in inboxbridge inboxbridge-admin; do
   test "$(compose exec -T "$service" id -u)" != 0
   compose exec -T "$service" sh -c 'test ! -e /etc/inboxbridge/certs/ca.key'

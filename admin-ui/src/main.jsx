@@ -4,9 +4,10 @@ import App from '@/app/App'
 import RemoteApp from '@/app/RemoteApp'
 import { ensureLocaleLoaded, normalizeLocale } from '@/lib/i18n'
 import { applyRemotePwaMetadata } from '@/lib/remotePwaMetadata'
+import { isRemotePath } from '@/lib/workspaceRoutes'
 import '@/theme/global.css'
 
-const useRemoteApp = typeof window !== 'undefined' && window.location.pathname.startsWith('/remote')
+const useRemoteApp = typeof window !== 'undefined' && isRemotePath(window.location.pathname)
 
 if (useRemoteApp) {
   applyRemotePwaMetadata(document)
