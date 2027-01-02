@@ -16,6 +16,7 @@ Start with [`admin-ui/README.md`](../../../admin-ui/README.md), [`CONTEXT.md`](.
   token exchange authority, and redirecting the browser into the React
   callback UI.
 - When changing localization or route behavior, keep the localized workspace-route model intact: `/` remains the user workspace, explicit admin routes localize per current language, and language changes should rewrite explicit admin slugs immediately rather than waiting on deferred UI-preferences hydration.
+- Keep [the route catalog](../../../admin-ui/src/lib/workspaceRouteSegments.json) in sync with all locales. Generate lowercase ASCII paths and accept the listed native spellings. Only `/remote` and `/remote/` open Go. Its service worker must bypass other navigations, query strings, API traffic and third-party resources.
 - Preserve the lightweight `/remote` surface as a focused, mobile-first control plane rather than a copy of the full dashboard.
 - Respect the existing workspace/layout model: collapsible sections, section cards, persisted preferences, and quick-setup behavior.
 - Keep auth/session browser hardening intact, including the same-origin CSRF wrapper behavior for unsafe `/api/...` writes.
@@ -28,6 +29,7 @@ Start with [`admin-ui/README.md`](../../../admin-ui/README.md), [`CONTEXT.md`](.
 - Add or update Vitest coverage for behavior changes, especially component rendering, translated copy, controller flows, and regression-prone interactive states.
 - When copy or localization changes, verify the affected keys exist across supported locales.
 - When changing localized routing, workspace switching, or language selection behavior, update the `App.test.jsx` / `workspaceRoutes.test.js` regression coverage that protects localized path rewriting.
+- Exercise every user and admin alias under both roles. Run `./scripts/dev security-runtime` against the fresh development port to verify the deployed SPA fallback for the same catalog.
 - When changing `PillboxInput`, cover both real-touch/native-picker expectations and desktop/mobile-emulation fallback behavior so desktop dev tools emulation does not accidentally regress into touch-only flows.
 
 ## Validation

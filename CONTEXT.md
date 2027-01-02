@@ -338,7 +338,7 @@ System polling behavior:
 - env-managed fetchers route those per-fetcher poller actions through admin-only endpoints, while UI-managed fetchers use user-scoped endpoints
 - the new `/api/remote/...` surface exposes the same polling engine through a narrower remote-scoped auth model, with separate session cookies, CSRF protection for browser writes, remote-specific rate limiting, and optional bearer service-token auth mapped to a real InboxBridge account
 - the `/remote` page now injects its own PWA manifest/theme metadata at boot so Chromium browsers can actually see that route as installable, while the authenticated remote UI keeps its install card visible with manual browser-specific instructions for Safari and Firefox even when `beforeinstallprompt` never fires
-- the `/remote` PWA service worker now prefers fresh network responses for the remote shell and other same-origin GET assets, falling back to cache only when offline, so login copy and bundle updates do not get stuck behind an old cache-first app shell
+- Only `/remote` and `/remote/` open InboxBridge Go. Its root-scoped worker uses network-first caching for query-free Go navigations, the manifest, the icon and same-origin JS/CSS bundles. It skips other navigations, OAuth and extension handoffs, APIs, query strings and external resources. Upgrades clear obsolete InboxBridge caches only.
 - when single-user mode is active, the `/remote` source cards now hide the owner pill and owner details entirely because every visible source belongs to the only active account
 - the main authenticated admin-ui browser session now mirrors that hardening model for unsafe `/api/...` writes, using a separate non-HTTP-only CSRF cookie plus matching `X-InboxBridge-CSRF` header validation and same-origin checks in the auth/admin request filters instead of relying only on `SameSite=Strict`
 - API responses now also add stricter browser-facing headers such as `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `no-store` cache control, HTTPS-only HSTS, and `X-Accel-Buffering: no` for SSE polling endpoints so live streams are less likely to leak through caches or be buffered by reverse proxies
@@ -972,7 +972,13 @@ same multiset of interpolation tokens. Run `python3 scripts/ja-patch/test_ja_pat
 and `./scripts/dev test-frontend` after translation changes.
 
 Japanese tags map to `ja`. All `zh` and `yue` variants including Hant and TW
-share the Simplified Chinese `zh` catalog. New locales keep `/` and `/admin`.
+share the Simplified Chinese `zh` catalog. Each locale has stable user and admin aliases in
+`workspaceRouteSegments.json`. User aliases resolve to `/`. Admins can open `/admin`
+or a listed native or ASCII alias and get the current locale's ASCII path.
+For example, `/管理` maps to `/kanri` in Japanese and `/guanli` in Chinese.
+Decode one segment once and normalize to NFC. Test all aliases through the React
+router for both roles and through the deployed ingress in `security-runtime`.
+Keep the PWA, OAuth, extension and API paths independent of these translations.
 Keep the UI normalizer in sync with `OAuthLanguage`, shared by Google,
 Microsoft and the callback redirect builder. Pages and browser extensions
 maintain separate catalogs.

@@ -1,85 +1,53 @@
 import { normalizeLocale } from '@/lib/i18n'
+import segments from './workspaceRouteSegments.json'
 
-export const WORKSPACE_ROUTE_SEGMENTS = Object.freeze({
-  en: Object.freeze({ user: 'user', admin: 'admin' }),
-  fr: Object.freeze({ user: 'utilisateur', admin: 'administration' }),
-  de: Object.freeze({ user: 'benutzer', admin: 'verwaltung' }),
-  'pt-PT': Object.freeze({ user: 'utilizador', admin: 'administracao' }),
-  'pt-BR': Object.freeze({ user: 'usuario', admin: 'administracao' }),
-  es: Object.freeze({ user: 'usuario', admin: 'administracion' })
-})
+// Public paths are stable even if labels change. Accept only listed native spellings,
+// never arbitrary transliterations. The ingress tests read the same catalog.
+Object.values(segments).forEach(Object.freeze)
+export const WORKSPACE_ROUTE_SEGMENTS = Object.freeze(segments)
 
-const WORKSPACE_ROUTE_ALIASES = Object.freeze(Object.entries(WORKSPACE_ROUTE_SEGMENTS).reduce((aliases, [, segments]) => {
-  Object.entries(segments).forEach(([workspace, segment]) => {
-    if (!aliases[workspace]) {
-      aliases[workspace] = new Set()
-    }
-    aliases[workspace].add(segment)
-  })
-  return aliases
-}, {}))
+const aliases = Object.values(WORKSPACE_ROUTE_SEGMENTS)
+const userSegments = new Set(aliases.flatMap(({ user, nativeUser }) => nativeUser ? [user, nativeUser] : [user]))
+const adminSegments = new Set(aliases.flatMap(({ admin, nativeAdmin }) => nativeAdmin ? [admin, nativeAdmin] : [admin]))
 
-function decodePathSegment(segment) {
-  if (!segment) {
-    return ''
-  }
-  try {
-    return decodeURIComponent(segment)
-  } catch {
-    return segment
-  }
+export function isRemotePath(pathname) {
+  return pathname === '/remote' || pathname === '/remote/'
 }
 
-function normalizePathSegment(segment) {
-  return decodePathSegment(segment).trim().toLowerCase()
+function workspaceSegment(pathname) {
+  const match = /^\/([^/]+)\/?$/.exec(pathname)
+  if (!match) return ''
+  try {
+    return decodeURIComponent(match[1]).toLowerCase().normalize('NFC')
+  } catch {
+    return ''
+  }
 }
 
 export function resolveWorkspaceRoute(pathname) {
-  const path = String(pathname || '/').trim() || '/'
-  const [segment = ''] = path.split('/').filter(Boolean)
-
-  if (!segment) {
+  if (!pathname || pathname === '/') {
     return { workspace: 'user', kind: 'root' }
   }
 
-  const normalizedSegment = normalizePathSegment(segment)
-  if (WORKSPACE_ROUTE_ALIASES.user?.has(normalizedSegment)) {
+  const normalizedSegment = workspaceSegment(pathname)
+  if (userSegments.has(normalizedSegment)) {
     return { workspace: 'user', kind: 'user' }
   }
-  if (WORKSPACE_ROUTE_ALIASES.admin?.has(normalizedSegment)) {
+  if (adminSegments.has(normalizedSegment)) {
     return { workspace: 'admin', kind: 'admin' }
   }
 
   return { workspace: 'user', kind: 'unknown' }
 }
 
-export function buildWorkspacePath(locale, workspace, options = {}) {
-  const normalizedLocale = normalizeLocale(locale)
-
-  if (workspace !== 'admin') {
-    return '/'
-  }
-
-  const segments = WORKSPACE_ROUTE_SEGMENTS[normalizedLocale] || WORKSPACE_ROUTE_SEGMENTS.en
-  return `/${segments[workspace === 'admin' ? 'admin' : 'user']}`
+export function buildWorkspacePath(locale, workspace) {
+  if (workspace !== 'admin') return '/'
+  return `/${WORKSPACE_ROUTE_SEGMENTS[normalizeLocale(locale)].admin}`
 }
 
 export function canonicalWorkspacePath(pathname, locale, isAdmin) {
   const route = resolveWorkspaceRoute(pathname)
 
-  if (!isAdmin) {
-    return route.kind === 'root' ? null : '/'
-  }
-
-  if (route.kind === 'root') {
-    return null
-  }
-  if (route.kind === 'admin') {
-    return buildWorkspacePath(locale, 'admin')
-  }
-  if (route.kind === 'user') {
-    return '/'
-  }
-
-  return '/'
+  if (route.kind === 'root') return null
+  return isAdmin && route.kind === 'admin' ? buildWorkspacePath(locale, 'admin') : '/'
 }
