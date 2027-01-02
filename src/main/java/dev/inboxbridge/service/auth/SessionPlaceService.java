@@ -31,7 +31,10 @@ public class SessionPlaceService {
     ExternalJsonClient client;
 
     public boolean configured() {
-        return key.filter(value -> !value.isBlank()).isPresent();
+        // The HTTP builder can include an invalid header value in its exception message.
+        // Fail closed before construction so malformed credentials cannot reach an API error.
+        return key.filter(value -> !value.isEmpty() && value.length() <= 512
+                && value.chars().allMatch(c -> c >= 33 && c <= 126)).isPresent();
     }
 
     public record Area(int latitudeTenths, int longitudeTenths) {
