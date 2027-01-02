@@ -2,6 +2,9 @@ package dev.inboxbridge.service.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.inboxbridge.dto.AccountSessionView;
+import dev.inboxbridge.dto.AccountSessionsResponse.CachedPlace;
+import dev.inboxbridge.persistence.SessionPlaceCacheEntry.Key;
+import dev.inboxbridge.persistence.SessionPlaceCacheRepository;
 import dev.inboxbridge.service.http.ExternalJsonClient;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -11,11 +14,14 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
+import java.util.stream.Collectors;
 
-/** Only rounded coordinates cross the provider boundary. Results live in the current view only. */
+/** Only rounded coordinates cross the provider boundary. Labels are private to the account that confirmed the lookup. */
 @ApplicationScoped
 public class SessionPlaceService {
     private static final String ENDPOINT = "https://api-bdc.net/data/reverse-geocode";
@@ -23,12 +29,17 @@ public class SessionPlaceService {
     private long windowStart = System.nanoTime();
     private int calls;
 
-    @Inject
-    @ConfigProperty(name = "bigdatacloud.api.key")
-    Optional<String> key;
+    private final Optional<String> key;
+    private final ExternalJsonClient client;
+    private final SessionPlaceCacheRepository cache;
 
     @Inject
-    ExternalJsonClient client;
+    public SessionPlaceService(@ConfigProperty(name = "bigdatacloud.api.key") Optional<String> key,
+            ExternalJsonClient client, SessionPlaceCacheRepository cache) {
+        this.key = key;
+        this.client = client;
+        this.cache = cache;
+    }
 
     public boolean configured() {
         // The HTTP builder can include an invalid header value in its exception message.
@@ -38,6 +49,10 @@ public class SessionPlaceService {
     }
 
     public record Area(int latitudeTenths, int longitudeTenths) {
+        Key cacheKey(Long userId) {
+            return new Key(userId, latitudeTenths, longitudeTenths);
+        }
+
         public static Optional<Area> from(AccountSessionView sample) {
             Double latitude = sample.deviceLatitude();
             Double longitude = sample.deviceLongitude();
@@ -49,11 +64,32 @@ public class SessionPlaceService {
         }
     }
 
-    public Optional<String> resolve(Area area) {
+    public List<CachedPlace> cached(Long userId, List<Area> visible) {
+        if (!configured()) return List.of();
+        var keys = visible.stream().map(area -> area.cacheKey(userId)).collect(Collectors.toSet());
+        return cache.fresh(keys, Instant.now()).stream()
+                .map(row -> new CachedPlace(row.id.latitudeTenths(), row.id.longitudeTenths(), row.place))
+                .toList();
+    }
+
+    public Optional<String> resolve(Long userId, Area area) {
         if (!configured()) return Optional.empty();
+        Key cacheKey = area.cacheKey(userId);
+        var lookup = cache.readOrReserve(cacheKey, Instant.now()).orElseThrow(() -> new WebApplicationException(429));
+        if (lookup.place() != null) return Optional.of(lookup.place());
+        Optional<String> result = Optional.empty();
+        try {
+            result = requestPlace(area);
+            return result;
+        } finally {
+            cache.finish(cacheKey, lookup.reservedUntil(), result, Instant.now());
+        }
+    }
+
+    private Optional<String> requestPlace(Area area) {
         if (!inFlight.tryAcquire()) throw new WebApplicationException(429);
         try {
-            // Bound quota consumption per instance without retaining any user or location identifiers.
+            // Cached results never consume the outbound request budget.
             long now = System.nanoTime();
             if (now - windowStart >= Duration.ofMinutes(1).toNanos()) {
                 windowStart = now;

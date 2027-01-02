@@ -23,7 +23,7 @@ Start with [`admin-ui/README.md`](../../../admin-ui/README.md), [`CONTEXT.md`](.
 - Treat `PillboxInput` as the shared multi-value picker for folder-like inputs. Keep its desktop floating-combobox behavior, real-touch native-picker behavior, keyboard navigation, and mobile touch-target sizing coherent across callers instead of re-implementing picker logic inside feature dialogs.
 - Preserve the current source-detail diagnostics surface in `EmailAccountListItem`: operators can now inspect destination identity, POP/IMAP checkpoints, throttle state, IMAP IDLE watcher health, persisted poll audit fields, and explicit runtime alerts from the normal UI.
 - Match existing styling and UX patterns unless the user explicitly asks for a broader redesign.
-- Keep version display and session coordinates local. Require separate confirmation for each Maps navigation and each optional batch of rounded areas. Only the server can contact the place or release API. Release status reads never initiate checks.
+- Keep version display and session coordinates local. Require separate confirmation for each Maps navigation and each optional batch of uncached rounded areas. Reuse server-provided labels only for the signed-in account’s visible areas. Keep location data out of browser storage. Only the server can contact the place or release API. Release status reads never initiate checks.
 
 ## Testing expectations
 

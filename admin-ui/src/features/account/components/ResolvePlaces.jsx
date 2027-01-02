@@ -4,12 +4,12 @@ import ModalDialog from '@/shared/components/ModalDialog'
 import { secureFetch } from '@/lib/api'
 
 function ResolvePlaces({ areas, onPlace, t }) {
-  const [confirming, setConfirming] = useState(false)
+  const [snapshot, setSnapshot] = useState(null)
   const [running, setRunning] = useState(false)
   const [failed, setFailed] = useState(false)
   const pending = useRef(null)
   const action = t('sessions.resolvePlaces')
-  const cancel = () => setConfirming(false)
+  const cancel = () => setSnapshot(null)
 
   useEffect(() => () => pending.current?.abort(), [])
 
@@ -17,12 +17,13 @@ function ResolvePlaces({ areas, onPlace, t }) {
     if (pending.current) return
     const controller = new AbortController()
     pending.current = controller
-    setConfirming(false)
+    setSnapshot(null)
     setRunning(true)
     setFailed(false)
     try {
       // Only process the confirmed snapshot. Stop on failure or cancellation, never retry silently.
-      for (const [key, area] of areas) {
+      for (const [key, area] of snapshot) {
+        if (!areas.has(key)) continue
         if (controller.signal.aborted) return
         const response = await secureFetch('/api/account/sessions/place', {
           method: 'POST',
@@ -49,12 +50,13 @@ function ResolvePlaces({ areas, onPlace, t }) {
   return (
     <>
       {failed && <span role="alert">{t('sessions.placesFailed')}</span>}
-      <button className="secondary session-device-location-link" onClick={running ? () => pending.current?.abort() : () => setConfirming(true)} type="button">
+      <button className="secondary session-device-location-link" onClick={running ? () => pending.current?.abort() : () => setSnapshot(areas)} type="button">
         {running ? `${t('common.cancel')} (${action})` : action}
       </button>
-      {confirming && createPortal(
+      {snapshot && createPortal(
         <ModalDialog closeLabel={t('common.closeDialog')} onClose={cancel} title={action}>
-          <p className="section-copy">{t('sessions.placesDisclosure', { count: areas.size })}</p>
+          <p className="section-copy">{t('sessions.placesDisclosure', { count: snapshot.size })}</p>
+          <p className="section-copy">{t('sessions.placeRetention')}</p>
           <div className="action-row">
             <button autoFocus className="secondary" onClick={cancel} type="button">{t('common.cancel')}</button>
             <button className="primary" onClick={resolve} type="button">{action}</button>

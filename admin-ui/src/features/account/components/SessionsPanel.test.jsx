@@ -167,7 +167,7 @@ describe('optional place resolution', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('only queues distinct rounded areas after consent, with fresh consent each time', async () => {
+  it('only queues distinct uncached areas after consent and reuses resolved labels', async () => {
     const first = Promise.withResolvers()
     vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(label))
     render(<SessionsPanel {...props} />)
@@ -184,9 +184,28 @@ describe('optional place resolution', () => {
       ['/api/account/sessions/place', 'POST', { consent: true, latitudeTenths: 12, longitudeTenths: -26 }],
       ['/api/account/sessions/place', 'POST', { consent: true, latitudeTenths: 57, longitudeTenths: 0 }]
     ])
-    start()
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByRole('button', action)).toBeNull()
     expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('displays saved labels on reopening and asks only for the remaining area', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(label))
+    const cachedPlaces = [{ latitudeTenths: 12, longitudeTenths: -26, place: 'Local' }]
+    const { rerender } = render(<SessionsPanel {...props} cachedPlaces={cachedPlaces} />)
+    expect(screen.getAllByText('≈ Local')).toHaveLength(2)
+    start()
+    expect(screen.getByRole('dialog')).toHaveTextContent('1')
+    expect(screen.getByRole('dialog')).toHaveTextContent('sessions.placeRetention')
+    expect(fetch).not.toHaveBeenCalled()
+    // A cached area expiring while the dialog is open is outside this confirmation.
+    rerender(<SessionsPanel {...props} cachedPlaces={[]} />)
+    confirm()
+    expect(await screen.findByText('≈ Example')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ consent: true, latitudeTenths: 57, longitudeTenths: 0 })
+    start()
+    expect(screen.getByRole('dialog')).toHaveTextContent('1')
+    expect(fetch).toHaveBeenCalledOnce()
   })
 
   it('stops on provider errors without retrying or exposing the response', async () => {

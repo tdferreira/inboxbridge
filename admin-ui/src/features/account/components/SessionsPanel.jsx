@@ -23,6 +23,7 @@ function SessionsPanel(props) {
 function SessionList({
   areas,
   activeSessions,
+  cachedPlaces = [],
   currentSessionCanRequestDeviceLocation = false,
   currentSessionDeviceLocationError = '',
   geoIpConfigured = false,
@@ -36,8 +37,14 @@ function SessionList({
   requestCurrentDeviceLocationLoading = false,
   t
 }) {
-  const [places, setPlaces] = useState(new Map())
-  const onPlace = (key, name) => setPlaces((previous) => new Map(previous).set(key, name))
+  const [resolved, setResolved] = useState(new Map())
+  const onPlace = (key, name) => setResolved((previous) => new Map(previous).set(key, name))
+  const places = new Map(resolved)
+  for (const { latitudeTenths, longitudeTenths, place } of cachedPlaces) {
+    const key = JSON.stringify({ latitudeTenths, longitudeTenths })
+    if (areas.has(key) && place) places.set(key, place)
+  }
+  const missing = new Map([...areas].filter(([key]) => !places.has(key)))
   const [collapsed, setCollapsed] = useState(false)
   const sessionKindLabel = (session) => t(session.sessionType === 'REMOTE' ? 'sessions.kindRemote' : 'sessions.kindBrowser')
   const canRequestCurrentDeviceLocation = (session) => (
@@ -51,7 +58,7 @@ function SessionList({
     <CollapsibleSection
       actions={
         <>
-          {!collapsed && areas.size > 0 && <ResolvePlaces areas={areas} onPlace={onPlace} t={t} />}
+          {!collapsed && missing.size > 0 && <ResolvePlaces areas={missing} onPlace={onPlace} t={t} />}
           <LoadingButton
             className="secondary"
             disabled={activeSessions.filter((session) => !session.current).length === 0}

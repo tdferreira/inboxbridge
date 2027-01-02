@@ -157,7 +157,7 @@ public interface InboxBridgeConfig {
                 @WithDefault("IPAPI_CO,IP_API,IPINFO_LITE")
                 String fallbackProviders();
 
-                @WithDefault("PT720H")
+                @WithDefault("PT2160H")
                 Duration cacheTtl();
 
                 @WithDefault("PT5M")

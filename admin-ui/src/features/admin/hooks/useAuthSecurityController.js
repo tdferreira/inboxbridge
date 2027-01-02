@@ -11,7 +11,7 @@ const LOGIN_STAGE_CREDENTIALS = 'credentials'
 const SUBMISSION_COOLDOWN_MS = 1500
 const DEFAULT_REGISTER_FORM = { username: '', password: '', confirmPassword: '', captchaToken: '' }
 const DEFAULT_PASSWORD_FORM = { currentPassword: '', newPassword: '', confirmNewPassword: '' }
-const DEFAULT_SESSION_ACTIVITY = { recentLogins: [], activeSessions: [], geoIpConfigured: false, placeLookupConfigured: false }
+const DEFAULT_SESSION_ACTIVITY = { recentLogins: [], activeSessions: [], geoIpConfigured: false, placeLookupConfigured: false, cachedPlaces: [] }
 const DEFAULT_EXTENSION_SESSIONS = []
 const DEFAULT_SECRET_MANAGEMENT_STATUS = {
   secureStorageConfigured: false,
@@ -593,7 +593,8 @@ export function useAuthSecurityController({
         recentLogins,
         activeSessions,
         geoIpConfigured: Boolean(payload?.geoIpConfigured),
-        placeLookupConfigured: payload?.placeLookupConfigured === true
+        placeLookupConfigured: payload?.placeLookupConfigured === true,
+        cachedPlaces: Array.isArray(payload?.cachedPlaces) ? payload.cachedPlaces : []
       })
     } catch (err) {
       if (suppressErrors) {

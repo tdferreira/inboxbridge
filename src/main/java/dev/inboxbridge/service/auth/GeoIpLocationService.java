@@ -323,7 +323,7 @@ public class GeoIpLocationService {
 
     private Duration cacheTtl(EffectiveGeoIpSettings settings) {
         return settings.cacheTtl() == null || settings.cacheTtl().isZero() || settings.cacheTtl().isNegative()
-                ? Duration.ofDays(30)
+                ? Duration.ofDays(90)
                 : settings.cacheTtl();
     }
 

@@ -150,9 +150,9 @@ const DEFAULT_AUTH_SECURITY_SETTINGS = {
   defaultGeoIpFallbackProviders: 'IPAPI_CO,IP_API,IPINFO_LITE',
   geoIpFallbackProvidersOverride: null,
   effectiveGeoIpFallbackProviders: 'IPAPI_CO,IP_API,IPINFO_LITE',
-  defaultGeoIpCacheTtl: 'PT720H',
+  defaultGeoIpCacheTtl: 'PT2160H',
   geoIpCacheTtlOverride: null,
-  effectiveGeoIpCacheTtl: 'PT720H',
+  effectiveGeoIpCacheTtl: 'PT2160H',
   defaultGeoIpProviderCooldown: 'PT5M',
   geoIpProviderCooldownOverride: null,
   effectiveGeoIpProviderCooldown: 'PT5M',
@@ -2093,6 +2093,7 @@ function AppContent({ timings = DEFAULT_APP_TIMINGS }) {
                   <SessionsPanel
                     key={`${session.id}:${session.currentSessionId}`}
                     placeLookupConfigured={auth.sessionActivity.placeLookupConfigured}
+                    cachedPlaces={auth.sessionActivity.cachedPlaces}
                     activeSessions={auth.sessionActivity.activeSessions}
                     currentSessionCanRequestDeviceLocation={deviceLocation.supported}
                     currentSessionDeviceLocationError={deviceLocation.error}

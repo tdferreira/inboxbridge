@@ -45,7 +45,7 @@ async function verify(engine) {
     const session = { id: 21, currentSessionId: 1, username: 'sample', role: 'USER', approved: true, passwordConfigured: true }
     const current = { id: 1, current: true, sessionType: 'BROWSER', loginMethod: 'PASSWORD' }
     const recent = { id: 2, sessionType: 'REMOTE', deviceLatitude: 3.75, deviceLongitude: 4.5 }
-    const activity = { activeSessions: [current], recentLogins: [recent, current], placeLookupConfigured: true }
+    const activity = { activeSessions: [current], recentLogins: [recent, current], placeLookupConfigured: true, cachedPlaces: [] }
     const api = createWorkspaceRouteHandler({ session, sessionActivityResponses: [activity] })
     await context.exposeBinding('recordBlocked', (_, uri) => blocked.push(uri))
     await context.addInitScript((sample) => {
@@ -90,7 +90,10 @@ async function verify(engine) {
         return route.fulfill({ status: 204 })
       }
       if (path === '/api/account/sessions/place') {
-        lookups.push(request.postDataJSON())
+        const submitted = request.postDataJSON()
+        lookups.push(submitted)
+        const { latitudeTenths, longitudeTenths } = submitted
+        activity.cachedPlaces.push({ latitudeTenths, longitudeTenths, place: 'Example' })
         return route.fulfill({ json: { place: 'Example' } })
       }
       if (path.includes('/poll/events')) return route.fulfill({ status: 204 })
@@ -147,12 +150,21 @@ async function verify(engine) {
     assert.deepEqual(blocked, [])
     assert.deepEqual(releaseRequests, ['GET'])
     await button('Resolve places').click()
+    await dialog.getByText(/365 days/).waitFor()
     await dialog.getByRole('button', { name: 'Resolve places' }).click()
     await page.getByText('≈ Example').nth(2).waitFor()
     assert.deepEqual(lookups, [
       { consent: true, latitudeTenths: 12, longitudeTenths: -26 },
       { consent: true, latitudeTenths: 38, longitudeTenths: 45 }
     ])
+    assert.deepEqual(external, [])
+    await page.reload()
+    await button('Security').click()
+    await page.getByRole('tab', { name: 'Sessions' }).click()
+    await page.getByText('≈ Example').nth(2).waitFor()
+    assert.equal(await button('Resolve places').count(), 0)
+    assert.equal(lookups.length, 2)
+    assert.deepEqual(blocked, [])
     assert.deepEqual(external, [])
     await button(maps).first().click()
     const popup = context.waitForEvent('page')

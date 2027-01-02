@@ -125,11 +125,11 @@ class AccountResourceTest {
         assertThrows(BadRequestException.class, () -> resource.sessionPlace(request.put("consent", false)));
         assertThrows(BadRequestException.class, () -> resource.sessionPlace(request.put("consent", true).put("latitudeTenths", 387.25)));
         assertThrows(BadRequestException.class, () -> resource.sessionPlace(request.put("latitudeTenths", 388)));
-        verify(service, never()).resolve(any());
+        verify(service, never()).resolve(any(), any());
         var area = new SessionPlaceService.Area(387, -91);
-        when(service.resolve(area)).thenReturn(java.util.Optional.of("Example"));
+        when(service.resolve(5L, area)).thenReturn(java.util.Optional.of("Example"));
         assertEquals("Example", resource.sessionPlace(request.put("latitudeTenths", 387)).place());
-        verify(service).resolve(area);
+        verify(service).resolve(5L, area);
     }
 
     @Test

@@ -25,6 +25,8 @@ import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
 
 import org.junit.jupiter.api.Test;
+import io.smallrye.config.SmallRyeConfigBuilder;
+import io.smallrye.config.source.yaml.YamlConfigSource;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.inboxbridge.config.InboxBridgeConfig;
@@ -36,6 +38,19 @@ import dev.inboxbridge.service.auth.AuthSecuritySettingsService.EffectiveAuthSec
 class GeoIpLocationServiceTest {
 
     @Test
+    void defaultsToNinetyDaysUnlessAnOperatorOverridesTheIpLifetime() throws Exception {
+        // Load just the packaged defaults so a developer's deployment settings cannot affect this test.
+        var source = new YamlConfigSource(getClass().getResource("/application.yaml"));
+        var defaults = new SmallRyeConfigBuilder().withSources(source).addDefaultInterceptors()
+                .withMapping(Auth.GeoIp.class, "inboxbridge.security.auth.geo-ip").build();
+        assertEquals(Duration.ofDays(90), defaults.getConfigMapping(Auth.GeoIp.class, "inboxbridge.security.auth.geo-ip").cacheTtl());
+        var override = new SmallRyeConfigBuilder().withSources(source).addDefaultInterceptors()
+                .withDefaultValue("SECURITY_AUTH_GEO_IP_CACHE_TTL", "PT168H")
+                .withMapping(Auth.GeoIp.class, "inboxbridge.security.auth.geo-ip").build();
+        assertEquals(Duration.ofDays(7), override.getConfigMapping(Auth.GeoIp.class, "inboxbridge.security.auth.geo-ip").cacheTtl());
+    }
+
+    @Test
     void usesPrimaryProviderAndCachesSuccessfulLookups() {
         InMemoryGeoIpCacheEntryRepository repository = new InMemoryGeoIpCacheEntryRepository();
         GeoIpLocationService service = service(repository);
@@ -43,7 +58,11 @@ class GeoIpLocationServiceTest {
                 new FakeHttpResponse(200, "{\"success\":true,\"city\":\"Lisbon\",\"region\":\"Lisbon\",\"country\":\"Portugal\"}"));
 
         Optional<String> resolved = service.resolveLocation("203.0.113.10");
+        var entry = repository.entries.get("203.0.113.10");
+        Instant expires = entry.expiresAt;
+        assertEquals(Duration.ofDays(90), Duration.between(entry.updatedAt, expires));
         Optional<String> cached = service.resolveLocation("203.0.113.10");
+        assertEquals(expires, entry.expiresAt);
 
         assertEquals(Optional.of("Lisbon, Portugal"), resolved);
         assertEquals(Optional.of("Lisbon, Portugal"), cached);
@@ -64,6 +83,8 @@ class GeoIpLocationServiceTest {
         Optional<String> resolved = service.resolveLocation("198.51.100.12");
 
         assertEquals(Optional.of("France"), resolved);
+        var entry = repository.entries.get("198.51.100.12");
+        assertEquals(Duration.ofDays(30), Duration.between(entry.updatedAt, entry.expiresAt));
         assertTrue(service.providerCoolingDown(GeoIpLocationService.GeoIpProvider.IPWHOIS, Instant.now()));
     }
 
@@ -102,8 +123,8 @@ class GeoIpLocationServiceTest {
         GeoIpLocationService service = new GeoIpLocationService();
         service.repository = repository;
         service.objectMapper = new ObjectMapper();
-        InboxBridgeConfig config = config(true, "IPWHOIS", "IPAPI_CO,IP_API,IPINFO_LITE", Duration.ofDays(30), Duration.ofMinutes(5), Duration.ofSeconds(3), Optional.empty());
-        service.authSecuritySettingsService = authSecuritySettingsService(true, "IPWHOIS", "IPAPI_CO,IP_API,IPINFO_LITE", Duration.ofDays(30), Duration.ofMinutes(5), Duration.ofSeconds(3), Optional.empty(), config);
+        InboxBridgeConfig config = config(true, "IPWHOIS", "IPAPI_CO,IP_API,IPINFO_LITE", Duration.ofDays(90), Duration.ofMinutes(5), Duration.ofSeconds(3), Optional.empty());
+        service.authSecuritySettingsService = authSecuritySettingsService(true, "IPWHOIS", "IPAPI_CO,IP_API,IPINFO_LITE", Duration.ofDays(90), Duration.ofMinutes(5), Duration.ofSeconds(3), Optional.empty(), config);
         service.inboxBridgeConfig = config;
         return service;
     }

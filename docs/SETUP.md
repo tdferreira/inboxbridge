@@ -471,15 +471,32 @@ Leave the variable unset to disable this feature. Use the [server API for stored
 coordinates](https://www.bigdatacloud.com/docs/article/why-is-reverse-geocoding-api-free)
 and review provider terms, quotas and data processing before enabling it.
 
-Each confirmation covers the displayed active sessions and recent logins once.
+Each confirmation covers the missing areas from active sessions and recent
+logins shown at that moment.
 InboxBridge rounds coordinates to 0.1° (about 11 km of latitude), combines
 duplicates and queries the provider sequentially. Results marked ≈ can identify
 the wrong town. Approximate locations are still sensitive. The provider can link
 the areas by time, server IP and API account. A home server may share the
 browser's public IP. No username, session ID, device IP field or accuracy is sent.
 Closing the view or cancelling stops remaining requests. Sent requests cannot
-be withdrawn. Labels are temporary. A busy server, the local limit of 30 requests
-per minute per instance or a provider failure stops the queue.
+be withdrawn. A busy server, the local limit of 30 requests per minute per
+instance or a provider failure stops the queue.
+
+InboxBridge [can reuse BigDataCloud results](https://www.bigdatacloud.com/reverse-geocoding).
+It stores the account ID, rounded coordinate pair, approximate place name and
+expiry in PostgreSQL for 365 days. These records are part of database backups.
+Saved labels appear next to matching coordinates on later visits. The button
+appears only when an area needs a lookup. Expired labels require a new
+confirmation. Reads never extend the lifetime. An hourly job removes expired
+entries from both location caches, even if lookups are disabled. Deleting the
+account also removes its rounded place records.
+
+Geo-IP is off by default. When enabled, new IP lookups use a separate 90-day
+cache. Existing entries keep their original expiry. Set **Administration →
+Authentication Security → Geo-IP cache lifetime** or
+`SECURITY_AUTH_GEO_IP_CACHE_TTL` to override the default. Shorter periods
+can improve sign-in warnings when addresses are reassigned. Cache expiry
+does not remove the original session history.
 
 If you already have your own certificates, replace:
 

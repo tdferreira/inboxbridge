@@ -145,6 +145,10 @@ public class AccountResource {
     @GET
     @Path("/sessions")
     public AccountSessionsResponse sessions() {
+        return sessionActivity(true);
+    }
+
+    private AccountSessionsResponse sessionActivity(boolean includeCachedPlaces) {
         Long currentSessionId = currentUserContext.session() == null ? null : currentUserContext.session().id;
         Instant now = Instant.now();
         List<AccountSessionView> recentLogins = java.util.stream.Stream.concat(
@@ -167,7 +171,16 @@ public class AccountResource {
                 recentLogins,
                 activeSessions,
                 geoIpLocationService.isConfigured(),
-                sessionPlaceService.configured());
+                sessionPlaceService.configured(),
+                includeCachedPlaces ? sessionPlaceService.cached(currentUserContext.user().id,
+                        visibleAreas(activeSessions, recentLogins)) : List.of());
+    }
+
+    private List<Area> visibleAreas(List<AccountSessionView> active, List<AccountSessionView> recent) {
+        return java.util.stream.Stream.concat(active.stream(), recent.stream())
+                .flatMap(sample -> Area.from(sample).stream())
+                .distinct()
+                .toList();
     }
 
     public record PlaceResponse(String place) {}
@@ -180,10 +193,8 @@ public class AccountResource {
 
         // Derive the permitted destinations from this account before consulting the request.
         // A confirmation selects an existing area. Only server-derived values reach the provider.
-        var visible = sessions();
-        var areas = java.util.stream.Stream.concat(visible.activeSessions().stream(), visible.recentLogins().stream())
-                .flatMap(sample -> Area.from(sample).stream())
-                .toList();
+        var visible = sessionActivity(false);
+        var areas = visibleAreas(visible.activeSessions(), visible.recentLogins());
         if (request == null || !request.path("consent").booleanValue()
                 || !request.path("latitudeTenths").isInt() || !request.path("longitudeTenths").isInt()) {
             throw new BadRequestException();
@@ -193,7 +204,7 @@ public class AccountResource {
         Area area = areas.stream()
                 .filter(candidate -> candidate.latitudeTenths() == latitude && candidate.longitudeTenths() == longitude)
                 .findFirst().orElseThrow(BadRequestException::new);
-        return new PlaceResponse(sessionPlaceService.resolve(area).orElseThrow(() -> new WebApplicationException(502)));
+        return new PlaceResponse(sessionPlaceService.resolve(currentUserContext.user().id, area).orElseThrow(() -> new WebApplicationException(502)));
     }
 
     @POST

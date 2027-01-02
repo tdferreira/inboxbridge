@@ -6,5 +6,7 @@ public record AccountSessionsResponse(
         List<AccountSessionView> recentLogins,
         List<AccountSessionView> activeSessions,
         boolean geoIpConfigured,
-        boolean placeLookupConfigured) {
+        boolean placeLookupConfigured,
+        List<CachedPlace> cachedPlaces) {
+    public record CachedPlace(int latitudeTenths, int longitudeTenths, String place) {}
 }
