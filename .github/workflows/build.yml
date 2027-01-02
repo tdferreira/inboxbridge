@@ -120,6 +120,9 @@ jobs:
           cache: npm
           cache-dependency-path: admin-ui/package-lock.json
 
+      - name: Check shared agent skills and instruction links
+        run: node --test scripts/validation/test-agent-skills.mjs
+
       - name: Check offline configuration backup recovery
         run: node --test scripts/backup/decrypt-config-backup.test.mjs
 

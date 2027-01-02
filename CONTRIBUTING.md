@@ -36,17 +36,35 @@ The main local entry points are:
 
 For deeper setup help, see [docs/SETUP.md](docs/SETUP.md).
 
-## Project-Local Codex Skills
+## Working with coding agents
 
-This repository now includes project-local Codex skills under [`.codex/skills`](.codex/skills) for common InboxBridge work:
+Open the repository root in your preferred tool. [AGENTS.md](AGENTS.md) holds
+the team rules and a [task index](AGENTS.md#shared-skills). Each link opens the
+same [Agent Skills](https://agentskills.io/specification) file that a compatible
+tool can load automatically. There is no per-developer install or sync step.
 
-- `inboxbridge-worktree-guardrails`
-- `inboxbridge-backend-change`
-- `inboxbridge-admin-ui-change`
-- `inboxbridge-mailflow-safety`
-- `inboxbridge-validation-release`
+| Tool | How it finds the project guidance |
+| --- | --- |
+| [Codex](https://developers.openai.com/codex/skills/), [Cursor](https://cursor.com/docs/context/skills) and [OpenCode](https://opencode.ai/docs/skills/) | Use `AGENTS.md` and `.agents/skills/` directly. The old `.codex/skills` path remains a relative symlink. |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `CLAUDE.md` [imports](https://code.claude.com/docs/en/memory#agentsmd) the team rules. `.claude/skills` links to the shared directory. |
+| [Kiro](https://kiro.dev/docs/skills/) | Reads `AGENTS.md` and has a `.kiro/skills` link. Kiro CLI 3.7.1+ also reads the shared directory directly. For a custom CLI agent, include `skill://.agents/skills/*/SKILL.md` in its resources. |
+| [Gemini CLI](https://geminicli.com/docs/cli/skills/) | `GEMINI.md` [imports](https://geminicli.com/docs/cli/gemini-md/#modularize-context-with-imports) the team rules. Skills come from `.agents/skills/`. |
+| [GitHub Copilot](https://docs.github.com/en/copilot/concepts/customizations/agent-skills) | Agents with skill support can read `.agents/skills/`. `.github/copilot-instructions.md` points to the same rules for clients that use repository instructions. |
 
-These skills are meant to help future agents stay aligned with the repo's architecture, security model, docs expectations, and validation flow.
+If Git checks out symlinks as text files or your tool misses a skill, give it
+this prompt, replacing the example task with your own.
+
+> Read AGENTS.md and follow the linked skills for reviewing a polling change.
+
+To add a skill, create `.agents/skills/<name>/SKILL.md` with YAML front matter
+containing a matching `name` and a short `description` of when to use it. Add
+one row to the [task index](AGENTS.md#shared-skills). Keep instructions and
+supporting files in that directory. The directory links pick up new skills
+automatically. Run the same check as CI from the repository root.
+
+```sh
+./scripts/dev frontend node --test ../scripts/validation/test-agent-skills.mjs
+```
 
 ## Development Expectations
 

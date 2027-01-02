@@ -1,6 +1,9 @@
-# Container-only development with Codex
+# Container-only development
 
-Open this checkout in Codex. Install/start Docker Desktop; Git and the macOS
+Open the repository root in your preferred editor. For AI-assisted work, see
+[Working with coding agents](../CONTRIBUTING.md#working-with-coding-agents).
+
+Install and start Docker Desktop. Git and the macOS
 OpenSSL utility are the only other host prerequisites. Java 25/Maven 3.10 and Node 26
 run in disposable containers. No host language package installation is needed.
 
