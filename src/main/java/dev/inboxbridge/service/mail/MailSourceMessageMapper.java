@@ -276,9 +276,7 @@ public class MailSourceMessageMapper {
         if (metadata.popUidl() != null && !metadata.popUidl().isBlank()) {
             return sourceId + ":uidl:" + metadata.popUidl();
         }
-        if (metadata.messageId() != null && !metadata.messageId().isBlank()) {
-            return sourceId + ":message-id:" + metadata.messageId();
-        }
+        // Message-ID is sender-supplied metadata and can be reused across unrelated messages.
         return mimeHashService().fallbackMessageKey(sourceId, sha);
     }
 

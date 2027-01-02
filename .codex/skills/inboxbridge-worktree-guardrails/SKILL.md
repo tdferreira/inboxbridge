@@ -30,6 +30,7 @@ Read [`AGENTS.md`](../../../AGENTS.md) first, then load only the repo docs neede
 - End with the stack ready for manual testing whenever feasible.
 - If a runnable service was touched, finish with a fresh `docker compose` deployment of the affected services unless the user asked not to or the environment blocks it.
 - Always provide a semantic commit message with a detailed body that covers all current uncommitted changes in the repo, not only the changes from the current chat.
+- Credit issue reporters in fix documentation and with `Reported-by: @handle` commit trailers. Honor anonymous reporting preferences.
 
 ## Doc routing
 

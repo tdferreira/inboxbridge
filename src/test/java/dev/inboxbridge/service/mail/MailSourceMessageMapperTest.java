@@ -3,6 +3,7 @@ package dev.inboxbridge.service.mail;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -50,6 +51,25 @@ class MailSourceMessageMapperTest {
     @org.junit.jupiter.api.BeforeEach
     void confirmOtherDownloads() throws Exception {
         org.mockito.Mockito.doReturn(true).when(imap).doCommand(any());
+    }
+
+    @Test
+    void withoutProtocolIdentityTheFallbackUsesContentEvenWithMessageId() throws Exception {
+        String id = "<reused@example.test>";
+        String header = "Message-ID: " + id + "\r\n\r\n";
+        Message first = message(null, 1, header + "A", -1);
+        Message second = message(null, 2, header + "B", -1);
+        when(first.getHeader("Message-ID")).thenReturn(new String[]{id});
+        when(second.getHeader("Message-ID")).thenReturn(new String[]{id});
+
+        var messages = fetch(null, first, second);
+        var hashes = new MimeHashService();
+        for (var item : messages) {
+            assertEquals(id, item.messageIdHeader().orElseThrow());
+            assertEquals(hashes.fallbackMessageKey("source-1", hashes.sha256Hex(item.rawMessage())),
+                    item.sourceMessageKey());
+        }
+        assertNotEquals(messages.getFirst().sourceMessageKey(), messages.getLast().sourceMessageKey());
     }
 
     @Test

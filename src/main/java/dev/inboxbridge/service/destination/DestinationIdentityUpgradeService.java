@@ -220,14 +220,9 @@ public class DestinationIdentityUpgradeService {
      * into a unique-index collision during startup.
      */
     private boolean shouldDropLegacyImportedMessage(ImportedMessage message, String expectedIdentity) {
-        if (importedMessageRepository.existsBySourceMessageKey(expectedIdentity, message.sourceAccountId, message.sourceMessageKey)) {
-            return true;
-        }
-        if (importedMessageRepository.existsByRawSha256(expectedIdentity, message.rawSha256)) {
-            return true;
-        }
-        return message.messageIdHeader != null
-                && importedMessageRepository.existsByMessageIdHeader(expectedIdentity, message.sourceAccountId, message.messageIdHeader);
+        return importedMessageRepository.existsBySourceMessageKey(
+                expectedIdentity, message.sourceAccountId, message.sourceMessageKey)
+                || importedMessageRepository.existsByRawSha256(expectedIdentity, message.rawSha256);
     }
 
     /**

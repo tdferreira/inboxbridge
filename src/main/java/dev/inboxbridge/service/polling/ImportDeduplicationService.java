@@ -35,17 +35,7 @@ public class ImportDeduplicationService {
 
     @Transactional
     public boolean alreadyImported(FetchedMessage message, MailDestinationTarget target) {
-        String destinationIdentityKey = DestinationIdentityKeys.forTarget(target);
-        if (importedMessageRepository.existsBySourceMessageKey(destinationIdentityKey, message.sourceAccountId(), message.sourceMessageKey())) {
-            return true;
-        }
-        String rawSha256 = mimeHashService.sha256Hex(message.rawMessage());
-        if (importedMessageRepository.existsByRawSha256(destinationIdentityKey, rawSha256)) {
-            return true;
-        }
-        String normalizedMessageIdHeader = normalizeMessageIdHeader(message.messageIdHeader().orElse(null));
-        return normalizedMessageIdHeader != null
-                && importedMessageRepository.existsByMessageIdHeader(destinationIdentityKey, message.sourceAccountId(), normalizedMessageIdHeader);
+        return findMatchingImport(message, target, mimeHashService.sha256Hex(message.rawMessage())).isPresent();
     }
 
     @Transactional
@@ -53,9 +43,10 @@ public class ImportDeduplicationService {
         if (importedMessageRepository == null) {
             return new DuplicateStatus(alreadyImported(message, target), false);
         }
-        return findMatchingImport(message, target)
+        String rawSha256 = mimeHashService.sha256Hex(message.rawMessage());
+        return findMatchingImport(message, target, rawSha256)
                 .map(imported -> new DuplicateStatus(true, imported.contentSanitized
-                        || !mimeHashService.sha256Hex(message.rawMessage()).equals(imported.rawSha256)))
+                        || !rawSha256.equals(imported.rawSha256)))
                 .orElseGet(() -> new DuplicateStatus(false, false));
     }
 
@@ -75,29 +66,14 @@ public class ImportDeduplicationService {
         importedMessageRepository.persist(entity);
     }
 
-    private Optional<ImportedMessage> findMatchingImport(FetchedMessage message, MailDestinationTarget target) {
+    // A sender can reuse a Message-ID for different content. Only the two database
+    // uniqueness keys establish delivery, including when a message moves folders.
+    private Optional<ImportedMessage> findMatchingImport(
+            FetchedMessage message, MailDestinationTarget target, String rawSha256) {
         String destinationIdentityKey = DestinationIdentityKeys.forTarget(target);
-        Optional<ImportedMessage> bySourceKey = importedMessageRepository.findBySourceMessageKey(
-                destinationIdentityKey,
-                message.sourceAccountId(),
-                message.sourceMessageKey());
-        if (bySourceKey.isPresent()) {
-            return bySourceKey;
-        }
-        Optional<ImportedMessage> byRawMime = importedMessageRepository.findByRawSha256(
-                destinationIdentityKey,
-                mimeHashService.sha256Hex(message.rawMessage()));
-        if (byRawMime.isPresent()) {
-            return byRawMime;
-        }
-        String normalizedMessageIdHeader = normalizeMessageIdHeader(message.messageIdHeader().orElse(null));
-        if (normalizedMessageIdHeader == null) {
-            return Optional.empty();
-        }
-        return importedMessageRepository.findByMessageIdHeader(
-                destinationIdentityKey,
-                message.sourceAccountId(),
-                normalizedMessageIdHeader);
+        return importedMessageRepository.findBySourceMessageKey(
+                destinationIdentityKey, message.sourceAccountId(), message.sourceMessageKey())
+                .or(() -> importedMessageRepository.findByRawSha256(destinationIdentityKey, rawSha256));
     }
 
     private String normalizeMessageIdHeader(String messageIdHeader) {

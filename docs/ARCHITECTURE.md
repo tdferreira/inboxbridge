@@ -544,10 +544,22 @@ messages once their cooldown or poll interval has passed, because a healthy
 
 ## Dedupe strategy
 
-Current dedupe uses two keys:
+For each destination mailbox, InboxBridge looks for an existing import using
+the same two keys that PostgreSQL enforces as unique.
 
-- source-message key (`IMAP UID` when available, otherwise `Message-ID`, otherwise SHA-256)
-- SHA-256 of the raw MIME message
+1. The source account and its message key identify a previously handled item.
+   IMAP uses folder, UIDVALIDITY and UID. POP3 uses UIDL. When mapping a message
+   without a native identifier, the fallback key uses the raw MIME SHA-256.
+2. The SHA-256 of the original raw MIME catches byte-identical copies, including
+   moves to a different folder or copies from another source.
+
+`Message-ID` is sender-supplied metadata. A new source key with different bytes
+goes through normal delivery even if the header matches a previous import.
+This includes changes to headers alone. The poll counts a successful delivery
+as an import. A transient failure leaves the message available for retry.
+A duplicate can trigger IMAP source actions only when its raw hash matches
+and the stored import was unsanitized. A shared header alone can never
+authorize cleanup or removal of a legacy record during startup.
 
 Those dedupe checks are also scoped to a derived destination mailbox identity rather than just the signed-in user. That means switching a user's destination mailbox causes InboxBridge to treat the new target as a new import surface, even if the same user/provider route remains active.
 
@@ -627,8 +639,6 @@ Polling hardening also now includes:
 That classifier currently distinguishes rate limits, mailbox authentication failures, OAuth authorization failures, provider availability problems, transient network failures, mailbox-state problems such as closed folders, and unknown failures. Rate limits still get the strongest throttle penalty, auth/authz failures still get the longest cooldown tier without widening host/provider throttle state, and transient/provider/mailbox-state failures keep the medium retry tier.
 
 Persisted `source_poll_event` rows now also carry the cooldown/throttle decision snapshot for that poll attempt: the classified failure category, chosen cooldown backoff and `cooldown_until`, cumulative source/destination throttle wait time, and the final adaptive throttle multiplier / `next_allowed_at` state left behind by that run. This keeps cooldown reasoning durable for later stats and operator audit work instead of requiring the current mutable state tables alone to explain what happened.
-
-Import dedupe is now destination-mailbox-identity aware and layered. InboxBridge first checks the persisted source message key for that destination identity and source account. For IMAP those source keys now prefer `folder + UIDVALIDITY + UID`, while POP3 source keys prefer `UIDL`. If that protocol-native identity does not match, InboxBridge next falls back to raw MIME SHA-256 and only then to the normalized `Message-ID` header for that same source account. That keeps protocol-native mailbox identifiers authoritative while still leaving one last heuristic safety net for providers that change UIDs, UIDLs, or MIME details.
 
 To keep upgrades from older databases consistent, startup now also runs a lightweight reconciliation pass that backfills legacy `destination_key`-scoped imported-message rows and legacy/null checkpoint destination keys to the current resolved mailbox identity for each configured destination. This only upgrades rows that still look legacy-scoped; already destination-aware identities are left untouched.
 
