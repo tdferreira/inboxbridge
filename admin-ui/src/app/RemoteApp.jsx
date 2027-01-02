@@ -42,6 +42,7 @@ import {
   resetCurrentFormattingDateFormat,
   setCurrentFormattingDateFormat
 } from '@/lib/formatters'
+import { sourceTitle } from '@/lib/gmailLabels'
 import { formatLiveProgressLabel, formatLiveProgressSummary, hasDeterminateLiveProgress, liveProgressPercent } from '@/lib/livePollProgress'
 import { normalizeManualTimeZone, normalizeTimeZoneMode, resetCurrentFormattingTimeZone, resolveEffectiveTimeZone, setCurrentFormattingTimeZone, TIMEZONE_MODE_AUTO } from '@/lib/timeZonePreferences'
 import { applyDocumentTheme, normalizeThemeMode, readStoredThemePreference, THEME_MODE_SYSTEM, writeStoredThemePreference } from '@/lib/themePreferences'
@@ -982,7 +983,7 @@ function RemoteApp({ timingOverrides = null }) {
                 <article className={`remote-source-card${liveSource?.state === 'RUNNING' ? ' remote-source-card-running' : ''}`} key={source.sourceId}>
                   <div className="remote-source-header">
                     <div className="remote-source-heading">
-                      <h3>{source.customLabel || source.sourceId}</h3>
+                      <h3>{sourceTitle(source.sourceId, source.customLabel)}</h3>
                       <p className="remote-source-meta">{source.protocol} · {source.host}:{source.port}</p>
                     </div>
                     <div className="remote-source-actions">

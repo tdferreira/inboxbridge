@@ -147,15 +147,23 @@ public class GmailLabelService {
         return resolveLabelIds(asDestinationTarget(target), customLabel, folderLabelMappings, sourceFolder, routeToSpam);
     }
 
-    private String resolveCustomLabelId(GmailApiDestinationTarget target, String labelName) {
-        Map<String, String> labelsByName = listLabels(target);
-        if (labelsByName.containsKey(labelName)) {
-            return labelsByName.get(labelName);
+    /**
+     * Resolves a saved label, which is a Gmail label ID when it was picked in the
+     * admin UI and a label name when it was typed or set in {@code .env}. The ID
+     * goes first, because earlier versions could create a label named after it.
+     */
+    private String resolveCustomLabelId(GmailApiDestinationTarget target, String labelIdOrName) {
+        Map<String, String> labelIdsByName = listLabels(target);
+        if (labelIdsByName.containsValue(labelIdOrName)) {
+            return labelIdOrName;
+        }
+        if (labelIdsByName.containsKey(labelIdOrName)) {
+            return labelIdsByName.get(labelIdOrName);
         }
         if (!target.createMissingLabels()) {
-            throw new IllegalStateException("Custom label does not exist and auto-create is disabled: " + labelName);
+            throw new IllegalStateException("Custom label does not exist and auto-create is disabled: " + labelIdOrName);
         }
-        return createLabel(target, labelName);
+        return createLabel(target, labelIdOrName);
     }
 
     private Map<String, String> listLabels(GmailApiDestinationTarget target) {

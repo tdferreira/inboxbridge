@@ -6,6 +6,7 @@ import ModalDialog from '@/shared/components/ModalDialog'
 import PasswordField from '@/shared/components/PasswordField'
 import PillboxInput from '@/shared/components/PillboxInput'
 import { EMAIL_PROVIDER_PRESETS, findEmailProviderPreset, inferEmailProviderPresetId, isOutlookSourceConfig } from '@/lib/emailProviderPresets'
+import { gmailLabelName, gmailLabelValue, parseFolderLabelMappings, serializeFolderLabelMappings } from '@/lib/gmailLabels'
 import './EmailAccountDialog.css'
 
 function parseFolderSelection(value) {
@@ -21,30 +22,6 @@ function parseFolderSelection(value) {
 
 function serializeFolderSelection(folders) {
   return folders.join(', ')
-}
-
-function parseFolderLabelMappings(value) {
-  if (!value || !value.trim()) {
-    return []
-  }
-  return value
-    .split(/[;\n\r]+/)
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map((entry) => {
-      const separator = entry.indexOf('=')
-      if (separator <= 0 || separator === entry.length - 1) {
-        return null
-      }
-      const folder = entry.slice(0, separator).trim()
-      const label = entry.slice(separator + 1).trim()
-      return folder && label ? { folder, label } : null
-    })
-    .filter(Boolean)
-}
-
-function serializeFolderLabelMappings(mappings) {
-  return mappings.map((mapping) => `${mapping.folder}=${mapping.label}`).join('\n')
 }
 
 function EmailAccountDialog({
@@ -243,7 +220,7 @@ function EmailAccountDialog({
 
   function commitFolderLabelMapping() {
     const folder = draftMappingFolder.trim()
-    const label = draftMappingLabel.trim()
+    const label = gmailLabelValue(draftMappingLabel.trim(), gmailLabelSuggestions)
     if (!folder || !label) {
       return
     }
@@ -260,10 +237,6 @@ function EmailAccountDialog({
     updateFolderLabelMappings(
       folderLabelMappings.filter((mapping) => mapping.folder.toLowerCase() !== folder.toLowerCase())
     )
-  }
-
-  function displayLabelName(labelId) {
-    return gmailLabelSuggestions.find((label) => label.id === labelId)?.name || labelId
   }
 
   function renderTestResultRow(labelKey, value, helpKey) {
@@ -485,10 +458,10 @@ function EmailAccountDialog({
         {supportsCustomLabel ? (
           <>
             <FormField helpText={t('emailAccounts.customLabelHelp')} label={t('emailAccounts.customLabel')}>
-              <input aria-busy={gmailLabelOptionsLoading} list="gmail-label-options" value={emailAccountForm.customLabel} onChange={(event) => onEmailAccountFormChange((current) => ({ ...current, customLabel: event.target.value }))} />
+              <input aria-busy={gmailLabelOptionsLoading} list="gmail-label-options" value={gmailLabelName(emailAccountForm.customLabel, gmailLabelSuggestions)} onChange={(event) => onEmailAccountFormChange((current) => ({ ...current, customLabel: gmailLabelValue(event.target.value, gmailLabelSuggestions) }))} />
               <datalist id="gmail-label-options">
                 {gmailLabelSuggestions.map((label) => (
-                  <option key={label.id} label={label.name} value={label.id} />
+                  <option key={label.id} value={label.name} />
                 ))}
               </datalist>
             </FormField>
@@ -525,7 +498,7 @@ function EmailAccountDialog({
                   />
                   <datalist id="email-account-folder-label-gmail-options">
                     {gmailLabelSuggestions.map((label) => (
-                      <option key={label.id} label={label.name} value={label.id} />
+                      <option key={label.id} value={label.name} />
                     ))}
                   </datalist>
                 </FormField>
@@ -543,7 +516,7 @@ function EmailAccountDialog({
                   <span className="status-pill tone-neutral fetcher-folder-label-mapping-pill" key={mapping.folder}>
                     <span>{mapping.folder}</span>
                     <span aria-hidden="true">-&gt;</span>
-                    <span>{displayLabelName(mapping.label)}</span>
+                    <span>{gmailLabelName(mapping.label, gmailLabelSuggestions)}</span>
                     <button
                       aria-label={t('emailAccounts.folderLabelMappingRemove', { folder: mapping.folder })}
                       className="fetcher-folder-label-mapping-remove"

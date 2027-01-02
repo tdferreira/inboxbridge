@@ -37,26 +37,26 @@ describe('useEmailAccountsController', () => {
     const errorText = vi.fn((key) => key)
     const loadAppData = vi.fn()
 
-    const hook = renderHook((props) => useEmailAccountsController(props), {
-      initialProps: {
-        activeBatchPollSourceIds: [],
-        authOptions: { sourceOAuthProviders: ['GOOGLE', 'MICROSOFT'] },
+    const initialProps = {
+      activeBatchPollSourceIds: [],
+      authOptions: { sourceOAuthProviders: ['GOOGLE', 'MICROSOFT'] },
       errorText,
-        isPending: () => false,
-        language: 'en',
-        loadAppData,
-        pushNotification,
-        refreshSectionData: vi.fn(),
-        sessionUsername: 'owner@example.com',
-        systemDashboardEmailAccounts: [],
-        t,
-        withPending,
-        ...overrides
-      }
-    })
+      isPending: () => false,
+      language: 'en',
+      loadAppData,
+      pushNotification,
+      refreshSectionData: vi.fn(),
+      sessionUsername: 'owner@example.com',
+      systemDashboardEmailAccounts: [],
+      t,
+      withPending,
+      ...overrides
+    }
+    const hook = renderHook((props) => useEmailAccountsController(props), { initialProps })
 
     return {
       ...hook,
+      initialProps,
       errorText,
       loadAppData,
       pushNotification,
@@ -322,6 +322,72 @@ describe('useEmailAccountsController', () => {
         { id: 'SPAM', name: 'Spam', type: 'system' }
       ])
     })
+
+    global.fetch = originalFetch
+  })
+
+  it.each([
+    ['a picked default label', { customLabel: 'Label_161' }, 1],
+    ['a picked folder label', { folderLabelMappings: 'News=Label_161' }, 1],
+    ['only typed labels', { customLabel: 'Typed/Name' }, 0]
+  ])('loads Gmail label names for a source list with %s', async (_case, labels, requests) => {
+    const originalFetch = global.fetch
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => [{ id: 'Label_161', name: 'Family/Mail' }] })
+    const { result } = renderController({ destinationConfig: { provider: 'GMAIL_API' } })
+
+    await act(async () => {
+      result.current.applyLoadedEmailAccounts([{ emailAccountId: 'family-source', ...labels }])
+    })
+
+    expect(global.fetch).toHaveBeenCalledTimes(requests)
+    expect(result.current.gmailLabelOptions).toHaveLength(requests)
+
+    global.fetch = originalFetch
+  })
+
+  it('keeps known label names when the dialog cannot refresh them', async () => {
+    const originalFetch = global.fetch
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => [{ id: 'Label_161', name: 'Old name' }] })
+    const { result } = renderController({ destinationConfig: { provider: 'GMAIL_API' } })
+    await act(async () => {
+      result.current.applyLoadedEmailAccounts([{ emailAccountId: 'family-source', customLabel: 'Label_161' }])
+    })
+
+    global.fetch.mockResolvedValue({ ok: true, json: async () => [{ id: 'Label_161', name: 'New name' }] })
+    await act(async () => result.current.openAddFetcherDialog())
+    await act(async () => result.current.closeFetcherDialog())
+    expect(result.current.gmailLabelOptions).toEqual([{ id: 'Label_161', name: 'New name' }])
+
+    global.fetch.mockRejectedValue(new Error('offline'))
+    await act(async () => result.current.openAddFetcherDialog())
+    expect(result.current.gmailLabelOptions).toEqual([{ id: 'Label_161', name: 'New name' }])
+
+    global.fetch = originalFetch
+  })
+
+  it('never shows label names of an earlier user', async () => {
+    const originalFetch = global.fetch
+    const answers = []
+    global.fetch = vi.fn(() => new Promise((resolve) => answers.push(
+      (name) => resolve({ ok: true, json: async () => [{ id: 'Label_161', name }] })
+    )))
+    const { initialProps, rerender, result } = renderController({ destinationConfig: { provider: 'GMAIL_API' } })
+    await act(async () => {
+      result.current.applyLoadedEmailAccounts([{ emailAccountId: 'family-source', customLabel: 'Label_161' }])
+    })
+    await act(async () => answers[0]('First user'))
+    expect(result.current.gmailLabelOptions).toEqual([{ id: 'Label_161', name: 'First user' }])
+
+    await act(async () => result.current.openAddFetcherDialog())
+    await act(async () => rerender({ ...initialProps, sessionUsername: 'second@example.com' }))
+    expect(result.current.gmailLabelOptions).toEqual([])
+
+    await act(async () => answers[2]('Second user'))
+    await act(async () => answers[1]('Late answer for first user'))
+    expect(result.current.gmailLabelOptions).toEqual([{ id: 'Label_161', name: 'Second user' }])
+
+    await act(async () => rerender({ ...initialProps, sessionUsername: undefined }))
+    expect(result.current.gmailLabelOptions).toEqual([])
 
     global.fetch = originalFetch
   })

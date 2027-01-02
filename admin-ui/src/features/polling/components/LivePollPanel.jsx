@@ -1,5 +1,6 @@
 import './LivePollPanel.css'
 import SectionCard from '@/shared/components/SectionCard'
+import { sourceTitle } from '@/lib/gmailLabels'
 import { formatLiveProgressLabel, formatLiveProgressSummary, hasDeterminateLiveProgress, liveProgressPercent } from '@/lib/livePollProgress'
 
 function formatCounts(source) {
@@ -35,8 +36,8 @@ function LivePollPanel({
   const runningSourceCopy = runningSources.length === 0
     ? ''
     : runningSources.length === 1
-      ? ` · Active source: ${runningSources[0].label}`
-      : ` · Active sources: ${runningSources.map((source) => source.label).join(', ')}`
+      ? ` · Active source: ${sourceTitle(runningSources[0].sourceId, runningSources[0].label)}`
+      : ` · Active sources: ${runningSources.map((source) => sourceTitle(source.sourceId, source.label)).join(', ')}`
   const copy = `State: ${state}${runningSourceCopy}${livePoll.ownerUsername ? ` · Triggered by ${livePoll.ownerUsername}` : ''}`
   const actions = canControl ? (
     <>
@@ -56,7 +57,7 @@ function LivePollPanel({
           <article key={source.sourceId} className={`live-poll-source live-poll-source-${String(source.state || '').toLowerCase()}`}>
             <div className="live-poll-source-main">
               <div className="live-poll-source-copy">
-                <strong>{source.label || source.sourceId}</strong>
+                <strong>{sourceTitle(source.sourceId, source.label)}</strong>
                 <div className="section-copy">
                   {source.sourceId}
                   {showOwners && source.ownerUsername ? ` · Owner ${source.ownerUsername}` : ''}

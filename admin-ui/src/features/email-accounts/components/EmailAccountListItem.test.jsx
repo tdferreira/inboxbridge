@@ -493,6 +493,36 @@ describe('EmailAccountListItem', () => {
     expect(screen.getByText('Run Poll Now starts an immediate sync without disabling IMAP IDLE. Periodic safety polling also checks this mailbox at its effective interval when enabled in the deployment.')).toBeInTheDocument()
   })
 
+  it('shows Gmail label names instead of label IDs', () => {
+    const labels = [{ id: 'Label_161', name: 'Family/Mail', type: 'user' }]
+    const fetcher = {
+      emailAccountId: 'family-source',
+      customLabel: 'Label_161',
+      folderLabelMappings: 'News=Label_161',
+      managementSource: 'DATABASE',
+      protocol: 'IMAP',
+      host: 'imap.example.com',
+      port: 993,
+      authMethod: 'PASSWORD',
+      oauthProvider: 'NONE',
+      tokenStorageMode: 'PASSWORD'
+    }
+    const { rerender } = render(<EmailAccountListItem fetcher={fetcher} locale="en" t={t} />)
+    expect(screen.queryByText('Label_161')).not.toBeInTheDocument()
+    expect(screen.getByText('family-source')).toBeInTheDocument()
+
+    rerender(<EmailAccountListItem fetcher={fetcher} gmailLabelOptions={labels} locale="en" t={t} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Family\/Mail/ }))
+
+    expect(screen.getAllByText('Family/Mail')).toHaveLength(2)
+    expect(screen.getByText('News=Family/Mail')).toBeInTheDocument()
+    expect(screen.queryByText(/Label_161/)).not.toBeInTheDocument()
+
+    // The system destination can be another mailbox, where this ID is another label.
+    rerender(<EmailAccountListItem fetcher={{ ...fetcher, managementSource: 'ENVIRONMENT' }} gmailLabelOptions={labels} locale="en" t={t} />)
+    expect(screen.queryByText('Family/Mail')).not.toBeInTheDocument()
+  })
+
   it('shows determinate live progress for a running source', () => {
     render(
       <EmailAccountListItem

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { DEFAULT_EMAIL_ACCOUNT_FORM } from '@/lib/sourceEmailAccountForm'
 import EmailAccountDialog from './EmailAccountDialog'
 import { translate } from '@/lib/i18n'
 
@@ -151,8 +152,41 @@ describe('EmailAccountDialog', () => {
     )
 
     const options = [...container.querySelectorAll('#gmail-label-options option')]
-    expect(options.map((option) => option.value)).toEqual(['INBOX', 'SPAM', 'Label_Projects', 'CATEGORY_PERSONAL'])
-    expect(options.find((option) => option.value === 'Label_Projects')?.label).toBe('Imported/Projects')
+    expect(options.map((option) => option.value)).toEqual(['INBOX', 'SPAM', 'Imported/Projects', 'Personal'])
+  })
+
+  it('shows the name of the default label and saves its Gmail ID', () => {
+    let customLabel = 'Label_Projects'
+    const ui = () => (
+      <EmailAccountDialog
+        destinationConfig={{ provider: 'GMAIL_API' }}
+        emailAccountForm={{ ...DEFAULT_EMAIL_ACCOUNT_FORM, customLabel }}
+        gmailLabelOptions={[
+          { id: 'Label_Inbox', name: 'Imported/Inbox', type: 'user' },
+          { id: 'Label_Projects', name: 'Imported/Projects', type: 'user' }
+        ]}
+        onApplyPreset={vi.fn()}
+        onClose={vi.fn()}
+        onEmailAccountFormChange={(updater) => {
+          customLabel = updater({ customLabel }).customLabel
+          rerender(ui())
+        }}
+        onSave={vi.fn()}
+        saveLoading={false}
+        t={(key, params) => translate('en', key, params)}
+      />
+    )
+    const { rerender } = render(ui())
+    const input = screen.getByLabelText(/^Default label/)
+    expect(input).toHaveValue('Imported/Projects')
+
+    fireEvent.change(input, { target: { value: 'Imported/Inbox' } })
+    expect(customLabel).toBe('Label_Inbox')
+    expect(input).toHaveValue('Imported/Inbox')
+
+    fireEvent.change(input, { target: { value: 'Imported/Inbox/New' } })
+    expect(customLabel).toBe('Imported/Inbox/New')
+    expect(input).toHaveValue('Imported/Inbox/New')
   })
 
   it('edits folder label mappings with source-folder and Gmail-label pickers', () => {
@@ -185,11 +219,11 @@ describe('EmailAccountDialog', () => {
     expect(screen.getAllByText('INBOX').length).toBeGreaterThan(0)
     expect(screen.getByText('Imported/Inbox')).toBeInTheDocument()
     expect([...container.querySelectorAll('#email-account-folder-label-source-options option')].map((option) => option.value)).toEqual(['INBOX', 'Projects/2026', 'Spam'])
-    expect([...container.querySelectorAll('#email-account-folder-label-gmail-options option')].map((option) => option.value)).toEqual(['INBOX', 'SPAM', 'Label_Inbox', 'Label_Projects'])
+    expect([...container.querySelectorAll('#email-account-folder-label-gmail-options option')].map((option) => option.value)).toEqual(['INBOX', 'SPAM', 'Imported/Inbox', 'Imported/Projects'])
 
     fireEvent.focus(screen.getByLabelText('Source folder'))
     fireEvent.change(screen.getByLabelText('Source folder'), { target: { value: 'Projects/2026' } })
-    fireEvent.change(screen.getByLabelText('Gmail label'), { target: { value: 'Label_Projects' } })
+    fireEvent.change(screen.getByLabelText('Gmail label'), { target: { value: 'Imported/Projects' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add mapping' }))
 
     expect(onFolderInputFocus).toHaveBeenCalled()
@@ -199,7 +233,7 @@ describe('EmailAccountDialog', () => {
     expect(screen.getByText('Imported/Projects')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Source folder'), { target: { value: 'INBOX' } })
-    fireEvent.change(screen.getByLabelText('Gmail label'), { target: { value: 'Label_Projects' } })
+    fireEvent.change(screen.getByLabelText('Gmail label'), { target: { value: 'Imported/Projects' } })
     expect(screen.getByRole('button', { name: 'Update mapping' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Update mapping' }))
 

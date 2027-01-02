@@ -44,4 +44,24 @@ describe('LivePollPanel', () => {
     expect(screen.getByRole('progressbar', { name: 'Processing 3 / 50 emails' })).toBeInTheDocument()
     expect(screen.getByText('Fetched 3, imported 2, duplicates 1')).toBeInTheDocument()
   })
+
+  it('shows the source ID instead of a saved Gmail label ID', () => {
+    const source = { state: 'RUNNING', position: 1 }
+    render(
+      <LivePollPanel
+        livePoll={{
+          running: true,
+          state: 'RUNNING',
+          sources: [
+            { ...source, sourceId: 'family-source', label: 'Label_161' },
+            { ...source, sourceId: 'source-2', label: 'Typed/Name' }
+          ]
+        }}
+        t={t}
+      />
+    )
+
+    expect(screen.getByText('State: RUNNING · Active sources: family-source, Typed/Name')).toBeInTheDocument()
+    expect(screen.queryByText(/Label_161/)).not.toBeInTheDocument()
+  })
 })

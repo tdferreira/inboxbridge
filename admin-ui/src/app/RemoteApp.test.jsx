@@ -809,6 +809,63 @@ describe('RemoteApp', () => {
     expect(screen.getByText('Visible sources').nextElementSibling).toHaveTextContent('1')
   })
 
+  it('shows the source ID instead of a saved Gmail label ID', async () => {
+    vi.stubGlobal('fetch', vi.fn((url) => {
+      if (url === '/api/remote/auth/me') {
+        return jsonResponse({
+          id: 7,
+          username: 'admin',
+          role: 'ADMIN',
+          canRunUserPoll: true,
+          canRunAllUsersPoll: false,
+          language: 'en'
+        })
+      }
+      if (url === '/api/remote/control') {
+        return jsonResponse({
+          session: {
+            id: 7,
+            username: 'admin',
+            role: 'ADMIN',
+            canRunUserPoll: true,
+            canRunAllUsersPoll: false,
+            language: 'en'
+          },
+          sources: [
+            {
+              sourceId: 'family-source',
+              ownerLabel: 'Alice',
+              protocol: 'IMAP',
+              host: 'imap.example.com',
+              port: 993,
+              folder: 'INBOX',
+              enabled: true,
+              effectivePollEnabled: true,
+              effectivePollInterval: 'PT5M',
+              lastImportedAt: null,
+              lastEvent: null,
+              customLabel: 'Label_161'
+            }
+          ],
+          hasOwnSourceEmailAccounts: true,
+          hasReadyDestinationMailbox: true,
+          setupRequired: false,
+          remotePollRateLimitCount: 60,
+          remotePollRateLimitWindow: 'PT1M'
+        })
+      }
+      if (url === '/api/remote/poll/live') {
+        return jsonResponse({ running: false, sources: [] })
+      }
+      throw new Error(`Unexpected fetch: ${url}`)
+    }))
+
+    render(<RemoteApp />)
+
+    expect(await screen.findByRole('heading', { name: 'family-source' })).toBeInTheDocument()
+    expect(screen.queryByText('Label_161')).not.toBeInTheDocument()
+  })
+
   it('shows source errors only after details are expanded and colors the last result pill', async () => {
     vi.stubGlobal('fetch', vi.fn((url) => {
       if (url === '/api/remote/auth/me') {

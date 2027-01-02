@@ -157,6 +157,75 @@ class GmailLabelServiceTest {
     }
 
     @Test
+    void resolveLabelIdsUsesDefaultLabelSavedAsGmailLabelId() {
+        // The only response is the label list: creating a label would fail the test.
+        GmailLabelService service = serviceWithResponses(
+                new FakeHttpResponse(200, "{\"labels\":[{\"name\":\"Imported/Projects\",\"id\":\"Label_12\"}]}"));
+
+        List<String> labels = service.resolveLabelIds(targetWithCreateMissingLabels(true), Optional.of("Label_12"));
+
+        assertIterableEquals(List.of("INBOX", "UNREAD", "Label_12"), labels);
+    }
+
+    @Test
+    void resolveLabelIdsUsesFolderLabelSavedAsGmailLabelId() {
+        GmailLabelService service = serviceWithResponses(
+                new FakeHttpResponse(200, "{\"labels\":[{\"name\":\"Imported/Projects\",\"id\":\"Label_12\"}]}"));
+
+        List<String> labels = service.resolveLabelIds(
+                targetWithCreateMissingLabels(true),
+                Optional.empty(),
+                Optional.of("Projects/2026=Label_12"),
+                Optional.of("Projects/2026"));
+
+        assertIterableEquals(List.of("INBOX", "UNREAD", "Label_12"), labels);
+    }
+
+    @Test
+    void resolveLabelIdsAcceptsGmailLabelIdWhenAutoCreateIsDisabled() {
+        GmailLabelService service = serviceWithResponses(
+                new FakeHttpResponse(200, "{\"labels\":[{\"name\":\"Imported/Projects\",\"id\":\"Label_12\"}]}"));
+
+        List<String> labels = service.resolveLabelIds(targetWithCreateMissingLabels(false), Optional.of("Label_12"));
+
+        assertIterableEquals(List.of("INBOX", "UNREAD", "Label_12"), labels);
+    }
+
+    @Test
+    void resolveLabelIdsPrefersGmailLabelIdOverLabelNamedAfterThatId() {
+        // Earlier versions created a label named "Label_12" when that ID was picked.
+        GmailLabelService service = serviceWithResponses(
+                new FakeHttpResponse(200, "{\"labels\":[{\"name\":\"Label_12\",\"id\":\"Label_40\"},{\"name\":\"Imported/Projects\",\"id\":\"Label_12\"}]}"));
+
+        List<String> labels = service.resolveLabelIds(targetWithCreateMissingLabels(true), Optional.of("Label_12"));
+
+        assertIterableEquals(List.of("INBOX", "UNREAD", "Label_12"), labels);
+    }
+
+    @Test
+    void resolveLabelIdsCreatesLabelWhenNeitherIdNorNameExists() {
+        GmailLabelService service = serviceWithResponses(
+                new FakeHttpResponse(200, "{\"labels\":[{\"name\":\"Imported/Projects\",\"id\":\"Label_12\"}]}"),
+                new FakeHttpResponse(200, "{\"name\":\"Imported/New\",\"id\":\"Label_13\"}"));
+
+        List<String> labels = service.resolveLabelIds(targetWithCreateMissingLabels(true), Optional.of("Imported/New"));
+
+        assertIterableEquals(List.of("INBOX", "UNREAD", "Label_13"), labels);
+    }
+
+    @Test
+    void resolveLabelIdsRejectsUnknownLabelWhenAutoCreateIsDisabled() {
+        GmailLabelService service = serviceWithResponses(
+                new FakeHttpResponse(200, "{\"labels\":[{\"name\":\"Imported/Projects\",\"id\":\"Label_12\"}]}"));
+
+        IllegalStateException error = assertThrows(IllegalStateException.class, () -> service.resolveLabelIds(
+                targetWithCreateMissingLabels(false),
+                Optional.of("Imported/New")));
+
+        assertEquals("Custom label does not exist and auto-create is disabled: Imported/New", error.getMessage());
+    }
+
+    @Test
     void resolveLabelIdsMarksUserGmailLinkRevokedAfterRepeatedUnauthorizedResponses() {
         GmailLabelService service = new GmailLabelService();
         service.googleOAuthService = new FakeGoogleOAuthService("stale-token", "fresh-token");
@@ -230,6 +299,30 @@ class GmailLabelServiceTest {
         assertEquals(
                 "InboxBridge is configured to block env-managed mailbox secrets. Save the Gmail destination refresh token in the admin UI instead of using GMAIL_REFRESH_TOKEN.",
                 error.getMessage());
+    }
+
+    private static GmailLabelService serviceWithResponses(FakeHttpResponse... responses) {
+        GmailLabelService service = new GmailLabelService();
+        service.googleOAuthService = new FakeGoogleOAuthService("token", "token");
+        service.objectMapper = new ObjectMapper();
+        service.userGmailConfigService = new FakeUserGmailConfigService();
+        service.httpClient = new FakeHttpClient(responses);
+        return service;
+    }
+
+    private static GmailTarget targetWithCreateMissingLabels(boolean createMissingLabels) {
+        return new GmailTarget(
+                "user-gmail:14",
+                14L,
+                "john-doe",
+                "me",
+                "client",
+                "secret",
+                "",
+                "https://localhost:3000/api/google-oauth/callback",
+                createMissingLabels,
+                false,
+                false);
     }
 
     private static final class TestConfig implements dev.inboxbridge.config.InboxBridgeConfig {
