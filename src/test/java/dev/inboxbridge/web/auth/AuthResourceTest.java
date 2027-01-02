@@ -22,6 +22,7 @@ import dev.inboxbridge.dto.StartPasskeyLoginRequest;
 import dev.inboxbridge.persistence.AppUser;
 import dev.inboxbridge.persistence.UserSession;
 import dev.inboxbridge.security.CurrentUserContext;
+import dev.inboxbridge.service.auth.SessionPlaceService;
 import dev.inboxbridge.service.admin.AppUserService;
 import dev.inboxbridge.service.admin.ApplicationModeService;
 import dev.inboxbridge.service.auth.AuthService;
@@ -229,6 +230,7 @@ class AuthResourceTest {
         resource.userSessionService = new FakeUserSessionService();
         resource.remoteSessionService = new FakeRemoteSessionService();
         resource.geoIpLocationService = new FakeGeoIpLocationService(true);
+        resource.sessionPlaceService = org.mockito.Mockito.mock(SessionPlaceService.class);
         resource.sessionClientInfoService = new SessionClientInfoService();
 
         AccountSessionsResponse response = resource.sessions();

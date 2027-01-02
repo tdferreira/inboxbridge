@@ -81,7 +81,7 @@ inboxbridge:
         enabled: ${SECURITY_AUTH_GEO_IP_ENABLED:false}
         primary-provider: ${SECURITY_AUTH_GEO_IP_PRIMARY_PROVIDER:IPWHOIS}
         fallback-providers: ${SECURITY_AUTH_GEO_IP_FALLBACK_PROVIDERS:IPAPI_CO,IP_API,IPINFO_LITE}
-        cache-ttl: ${SECURITY_AUTH_GEO_IP_CACHE_TTL:PT720H}
+        cache-ttl: ${SECURITY_AUTH_GEO_IP_CACHE_TTL:PT2160H}
         provider-cooldown: ${SECURITY_AUTH_GEO_IP_PROVIDER_COOLDOWN:PT5M}
         request-timeout: ${SECURITY_AUTH_GEO_IP_REQUEST_TIMEOUT:PT3S}
         ipinfo-token: ${SECURITY_AUTH_GEO_IP_IPINFO_TOKEN:}

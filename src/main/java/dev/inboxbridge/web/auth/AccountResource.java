@@ -1,5 +1,6 @@
 package dev.inboxbridge.web.auth;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import dev.inboxbridge.dto.ChangePasswordRequest;
 import dev.inboxbridge.dto.AccountSessionView;
@@ -12,6 +13,8 @@ import dev.inboxbridge.dto.StartPasskeyRegistrationRequest;
 import dev.inboxbridge.security.CurrentUserContext;
 import dev.inboxbridge.security.RequireAuth;
 import dev.inboxbridge.service.admin.AppUserService;
+import dev.inboxbridge.service.auth.SessionPlaceService;
+import dev.inboxbridge.service.auth.SessionPlaceService.Area;
 import dev.inboxbridge.service.auth.GeoIpLocationService;
 import dev.inboxbridge.service.auth.PasskeyService;
 import dev.inboxbridge.service.polling.PollingLiveService;
@@ -23,6 +26,8 @@ import dev.inboxbridge.service.oauth.UserGmailConfigService;
 import dev.inboxbridge.service.user.UserMailDestinationConfigService;
 import dev.inboxbridge.web.WebResourceSupport;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
@@ -66,6 +71,9 @@ public class AccountResource {
 
     @Inject
     GeoIpLocationService geoIpLocationService;
+
+    @Inject
+    SessionPlaceService sessionPlaceService;
 
     @Inject
     SessionClientInfoService sessionClientInfoService;
@@ -137,6 +145,10 @@ public class AccountResource {
     @GET
     @Path("/sessions")
     public AccountSessionsResponse sessions() {
+        return sessionActivity(true);
+    }
+
+    private AccountSessionsResponse sessionActivity(boolean includeCachedPlaces) {
         Long currentSessionId = currentUserContext.session() == null ? null : currentUserContext.session().id;
         Instant now = Instant.now();
         List<AccountSessionView> recentLogins = java.util.stream.Stream.concat(
@@ -158,7 +170,41 @@ public class AccountResource {
         return new AccountSessionsResponse(
                 recentLogins,
                 activeSessions,
-                geoIpLocationService.isConfigured());
+                geoIpLocationService.isConfigured(),
+                sessionPlaceService.configured(),
+                includeCachedPlaces ? sessionPlaceService.cached(currentUserContext.user().id,
+                        visibleAreas(activeSessions, recentLogins)) : List.of());
+    }
+
+    private List<Area> visibleAreas(List<AccountSessionView> active, List<AccountSessionView> recent) {
+        return java.util.stream.Stream.concat(active.stream(), recent.stream())
+                .flatMap(sample -> Area.from(sample).stream())
+                .distinct()
+                .toList();
+    }
+
+    public record PlaceResponse(String place) {}
+
+    @POST
+    @Path("/sessions/place")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public PlaceResponse sessionPlace(JsonNode request) {
+        if (!sessionPlaceService.configured()) throw new WebApplicationException(503);
+
+        // Derive the permitted destinations from this account before consulting the request.
+        // A confirmation selects an existing area. Only server-derived values reach the provider.
+        var visible = sessionActivity(false);
+        var areas = visibleAreas(visible.activeSessions(), visible.recentLogins());
+        if (request == null || !request.path("consent").booleanValue()
+                || !request.path("latitudeTenths").isInt() || !request.path("longitudeTenths").isInt()) {
+            throw new BadRequestException();
+        }
+        int latitude = request.get("latitudeTenths").intValue();
+        int longitude = request.get("longitudeTenths").intValue();
+        Area area = areas.stream()
+                .filter(candidate -> candidate.latitudeTenths() == latitude && candidate.longitudeTenths() == longitude)
+                .findFirst().orElseThrow(BadRequestException::new);
+        return new PlaceResponse(sessionPlaceService.resolve(currentUserContext.user().id, area).orElseThrow(() -> new WebApplicationException(502)));
     }
 
     @POST

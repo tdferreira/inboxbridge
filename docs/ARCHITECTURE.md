@@ -444,6 +444,7 @@ Each visible session can now include:
 - best-effort browser and device labels parsed from `User-Agent`
 - Geo-IP data from the server-observed client address
 - an optional browser-reported device location captured explicitly from the client, stored separately from Geo-IP
+- session display stays local. Each Google Maps navigation requires separate confirmation. The optional authenticated, CSRF-protected `POST /api/account/sessions/place` requires consent and integer tenths of degrees matching the account's visible active or recent sessions. Only the server calls the fixed BigDataCloud HTTPS endpoint with those rounded values and an operator key. The V78 cache keys the city, subdivision and country label by account and rounded area. The Sessions list reads only unexpired matches for visible sessions. A short database reservation prevents duplicate lookups across workers without holding locks during network I/O. Failed reservations are released, abandoned ones expire after 30 seconds, and successful labels expire after 365 days. Deleting the account cascades to its cache. The independent IP cache defaults to 90 days. See [location sharing](SETUP.md#browser-geolocation).
 
 That separation is deliberate: Geo-IP is server-observed and approximate, while browser geolocation is user-approved and device-reported. InboxBridge never overwrites one with the other.
 
@@ -665,6 +666,22 @@ Within those packages, the current preference is to keep protocol/session
 construction, browser-URL derivation, and similar cross-cutting infrastructure
 in narrowly scoped shared services instead of rebuilding them inside large
 feature services or REST resources.
+
+## Release checks
+
+`GET /api/admin/release-check` only reads local state. Admin-only, CSRF-protected
+`PUT` persists the installation-wide opt-in and `POST` requests a manual check.
+The scheduler and manual checks reserve the singleton `system_release_check`
+row under a short write lock. The transaction commits before network I/O.
+Reserving a retry time before the request prevents duplicate calls across
+workers, even if a process crashes. Success resets the backoff.
+
+The fixed [GitHub endpoint](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
+must return a bounded JSON object with a canonical stable `vX.Y.Z` tag and
+explicitly false draft and prerelease flags. Only version numbers and check
+metadata are retained. The UI builds the release link from the validated
+version and fixed repository and ignores the legacy browser cache.
+See [release notices](SETUP.md#release-notices).
 
 ## Admin UI layout
 

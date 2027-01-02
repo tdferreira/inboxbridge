@@ -54,6 +54,14 @@ import dev.inboxbridge.persistence.UserSessionRepository;
 import dev.inboxbridge.persistence.UserUiPreference;
 import dev.inboxbridge.persistence.UserUiPreferenceRepository;
 import dev.inboxbridge.service.admin.AppUserService;
+import dev.inboxbridge.service.auth.SessionPlaceService;
+import dev.inboxbridge.persistence.SessionPlaceCacheRepository;
+import dev.inboxbridge.persistence.GeoIpCacheEntry;
+import dev.inboxbridge.persistence.GeoIpCacheEntryRepository;
+import dev.inboxbridge.service.auth.LocationCacheCleanup;
+import dev.inboxbridge.persistence.SessionPlaceCacheEntry;
+import java.util.Optional;
+import java.util.Set;
 import dev.inboxbridge.service.security.SecretEncryptionService;
 import dev.inboxbridge.testsupport.LocalSecretStorageTestResource;
 import dev.inboxbridge.testsupport.PostgresQuarkusTestProfile;
@@ -61,6 +69,9 @@ import dev.inboxbridge.testsupport.PostgresTestResource;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.QuarkusMock;
+import dev.inboxbridge.service.http.ExternalJsonClient;
+import static org.mockito.Mockito.*;
 import io.quarkus.test.junit.TestProfile;
 import io.restassured.response.ValidatableResponse;
 import jakarta.inject.Inject;
@@ -223,6 +234,15 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
 
     @Inject
     AppUserService appUserService;
+
+    @Inject
+    SessionPlaceCacheRepository placeCache;
+
+    @Inject
+    GeoIpCacheEntryRepository ipCache;
+
+    @Inject
+    LocationCacheCleanup locationCacheCleanup;
 
     @Inject
     SecretEncryptionService secretEncryptionService;
@@ -567,10 +587,48 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
                 .body("deviceLocationCaptured", equalTo(false));
         given().cookie(SESSION_COOKIE, browser.sessionToken())
                 .when().get("/api/account/sessions").then().statusCode(200)
+                .body("placeLookupConfigured", equalTo(false))
                 .body("activeSessions.find { it.current }.deviceLatitude", equalTo(1.25f))
                 .body("activeSessions.find { it.current }.deviceLongitude", equalTo(-2.5f))
                 .body("activeSessions.find { it.current }.deviceLocationCapturedAt", notNullValue())
                 .body("activeSessions.find { it.sessionType == 'REMOTE' }.deviceLatitude", equalTo(null));
+
+        String path = "/api/account/sessions/place";
+        var area = Map.of("latitudeTenths", 13, "longitudeTenths", -25, "consent", true);
+        given().contentType("application/json").body(area).when().post(path).then().statusCode(401);
+        given().cookie(SESSION_COOKIE, browser.sessionToken()).contentType("application/json").body(area)
+                .when().post(path).then().statusCode(403);
+        given().cookie(SESSION_COOKIE, browser.sessionToken()).cookie(CSRF_COOKIE, browser.csrfToken())
+                .header(CSRF_HEADER, browser.csrfToken()).contentType("application/json").body(area)
+                .when().post(path).then().statusCode(503);
+
+        var transport = mock(ExternalJsonClient.class);
+        var places = new SessionPlaceService(Optional.of("synthetic"), transport, placeCache);
+        QuarkusMock.installMockForType(places, SessionPlaceService.class);
+        when(transport.get(any(), eq(65536))).thenReturn(Optional.of(
+                new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("city", "Example")));
+        for (var rejected : List.of(
+                Map.of("latitudeTenths", 13, "longitudeTenths", -25),
+                Map.of("latitudeTenths", 13, "longitudeTenths", -25, "consent", false),
+                Map.of("latitudeTenths", 13, "longitudeTenths", -25, "consent", "true"),
+                Map.of("latitudeTenths", 14, "longitudeTenths", -25, "consent", true))) {
+            given().cookie(SESSION_COOKIE, browser.sessionToken()).cookie(CSRF_COOKIE, browser.csrfToken())
+                    .header(CSRF_HEADER, browser.csrfToken()).contentType("application/json").body(rejected)
+                    .when().post(path).then().statusCode(400);
+        }
+        verifyNoInteractions(transport);
+        for (int i = 0; i < 2; i++) {
+            given().cookie(SESSION_COOKIE, browser.sessionToken()).cookie(CSRF_COOKIE, browser.csrfToken())
+                    .header(CSRF_HEADER, browser.csrfToken()).contentType("application/json").body(area)
+                    .when().post(path).then().statusCode(200).body("place", equalTo("Example"));
+        }
+        // Reload the panel using the persisted label. Neither the GET nor a stale client can trigger a repeat.
+        given().cookie(SESSION_COOKIE, browser.sessionToken()).get("/api/account/sessions")
+                .then().statusCode(200).body("cachedPlaces.size()", equalTo(1))
+                .body("cachedPlaces[0].latitudeTenths", equalTo(13))
+                .body("cachedPlaces[0].longitudeTenths", equalTo(-25))
+                .body("cachedPlaces[0].place", equalTo("Example"));
+        verify(transport).get(any(), eq(65536));
     }
 
     @Test
@@ -816,6 +874,46 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
     }
 
     @Test
+    void releaseChecksRequireAdminAndCsrfAndShareOneDatabaseReservation() throws Exception {
+        var client = mock(ExternalJsonClient.class);
+        QuarkusMock.installMockForType(client, ExternalJsonClient.class);
+        var fixture = QuarkusTransaction.requiringNew().call(this::seedConfiguredMailboxUser);
+        var user = loginBrowser(fixture.username(), fixture.password());
+        var admin = loginBrowserAsAdmin();
+        String path = "/api/admin/release-check";
+        given().get(path).then().statusCode(401);
+        given().cookie(SESSION_COOKIE, user.sessionToken()).get(path).then().statusCode(403);
+        given().cookie(SESSION_COOKIE, user.sessionToken()).cookie(CSRF_COOKIE, user.csrfToken())
+                .header(CSRF_HEADER, user.csrfToken()).post(path).then().statusCode(403);
+        given().cookie(SESSION_COOKIE, admin.sessionToken()).post(path).then().statusCode(403);
+        given().cookie(SESSION_COOKIE, admin.sessionToken()).contentType("application/json")
+                .body(Map.of("automatic", true)).put(path).then().statusCode(403);
+        given().cookie(SESSION_COOKIE, admin.sessionToken()).get(path).then().statusCode(200)
+                .body("automatic", equalTo(false)).body("latestVersion", equalTo(null));
+        given().cookie(SESSION_COOKIE, admin.sessionToken()).cookie(CSRF_COOKIE, admin.csrfToken())
+                .header(CSRF_HEADER, admin.csrfToken()).contentType("application/json")
+                .body(Map.of("automatic", "true")).put(path).then().statusCode(400);
+        verifyNoInteractions(client);
+        when(client.get(any(), anyInt())).thenReturn(java.util.Optional.of(new com.fasterxml.jackson.databind.ObjectMapper()
+                .createObjectNode().put("tag_name", "v1.2.3").put("draft", false).put("prerelease", false)));
+        try (var workers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var calls = java.util.stream.IntStream.range(0, 2).mapToObj(index -> workers.submit(() ->
+                    given().cookie(SESSION_COOKIE, admin.sessionToken()).cookie(CSRF_COOKIE, admin.csrfToken())
+                            .header(CSRF_HEADER, admin.csrfToken()).post(path).statusCode())).toList();
+            for (var call : calls) assertEquals(200, call.get(10, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        given().cookie(SESSION_COOKIE, admin.sessionToken()).get(path).then().statusCode(200)
+                .body("latestVersion", equalTo("1.2.3")).body("automatic", equalTo(false));
+        for (boolean enabled : List.of(true, false)) {
+            given().cookie(SESSION_COOKIE, admin.sessionToken()).cookie(CSRF_COOKIE, admin.csrfToken())
+                    .header(CSRF_HEADER, admin.csrfToken()).contentType("application/json")
+                    .body(Map.of("automatic", enabled)).put(path).then().statusCode(200)
+                    .body("automatic", equalTo(enabled));
+        }
+        verify(client).get(any(), eq(262144));
+    }
+
+    @Test
     void adminSecretManagementEndpointsStayReachableWithRealPostgresPersistence() {
         BrowserSession session = loginBrowserAsAdmin();
 
@@ -951,11 +1049,66 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
     }
 
     @Test
+    void placeCacheIsAccountScopedNonSlidingAndReleasesFailedOrAbandonedLookups() {
+        var user = QuarkusTransaction.requiringNew().call(this::seedManagedUserForConfigBackupAccessTest);
+        var other = QuarkusTransaction.requiringNew().call(this::seedManagedUserForConfigBackupAccessTest);
+        var now = Instant.parse("2026-03-30T12:00:00Z");
+        var key = new SessionPlaceCacheEntry.Key(user.userId(), 13, -25);
+        var otherKey = new SessionPlaceCacheEntry.Key(other.userId(), 13, -25);
+        var first = placeCache.readOrReserve(key, now).orElseThrow();
+        assertTrue(placeCache.readOrReserve(key, now.plusSeconds(1)).isEmpty());
+        var next = placeCache.readOrReserve(key, now.plusSeconds(31)).orElseThrow();
+        placeCache.finish(key, first.reservedUntil(), Optional.of("Stale"), now.plusSeconds(32));
+        assertTrue(placeCache.readOrReserve(key, now.plusSeconds(32)).isEmpty());
+        placeCache.finish(key, next.reservedUntil(), Optional.empty(), now.plusSeconds(33));
+        var retry = placeCache.readOrReserve(key, now.plusSeconds(34)).orElseThrow();
+        Instant saved = now.plusSeconds(35);
+        placeCache.finish(key, retry.reservedUntil(), Optional.of("Example"), saved);
+        var expiry = saved.plus(Duration.ofDays(365));
+        assertEquals("Example", placeCache.readOrReserve(key, expiry.minusSeconds(1)).orElseThrow().place());
+        assertTrue(placeCache.fresh(Set.of(otherKey), saved).isEmpty());
+        assertEquals(1, placeCache.fresh(Set.of(key), expiry.minusSeconds(1)).size());
+        assertTrue(placeCache.fresh(Set.of(key), expiry).isEmpty());
+        assertNotNull(placeCache.readOrReserve(key, expiry).orElseThrow().reservedUntil());
+    }
+
+    @Test
+    void idleCleanupRemovesExpiredEntriesFromBothCaches() {
+        var user = QuarkusTransaction.requiringNew().call(this::seedManagedUserForConfigBackupAccessTest);
+        var now = Instant.now();
+        var key = new SessionPlaceCacheEntry.Key(user.userId(), 1, 2);
+        var expired = now.minus(Duration.ofDays(366));
+        var claim = placeCache.readOrReserve(key, expired).orElseThrow();
+        placeCache.finish(key, claim.reservedUntil(), Optional.of("Example"), expired);
+        QuarkusTransaction.requiringNew().run(() -> {
+            for (int i = 1; i <= 2; i++) {
+                var ip = new GeoIpCacheEntry();
+                ip.ipAddress = "192.0.2." + i;
+                ip.resolutionStatus = "FOUND";
+                ip.updatedAt = expired;
+                ip.expiresAt = i == 1 ? now.minusSeconds(10) : now.plusSeconds(3600);
+                ipCache.persist(ip);
+            }
+            assertTrue(placeCache.findByIdOptional(key).isPresent());
+        });
+        locationCacheCleanup.purgeExpired();
+        QuarkusTransaction.requiringNew().run(() -> {
+            assertTrue(placeCache.findByIdOptional(key).isEmpty());
+            assertTrue(ipCache.findByIpAddress("192.0.2.1").isEmpty());
+            assertTrue(ipCache.findByIpAddress("192.0.2.2").isPresent());
+        });
+    }
+
+    @Test
     void adminDeleteUserEndpointRemovesOwnedDataAcrossPostgresTables() {
         DeletedUserFixture fixture = QuarkusTransaction.requiringNew().call(this::seedOwnedUserData);
         BrowserSession session = loginBrowserAsAdmin();
 
         assertOwnedUserDataPresent(fixture);
+        var key = new SessionPlaceCacheEntry.Key(fixture.userId(), 13, -25);
+        var claim = placeCache.readOrReserve(key, Instant.now()).orElseThrow();
+        placeCache.finish(key, claim.reservedUntil(), Optional.of("Example"), Instant.now());
+        assertEquals(1, placeCache.fresh(Set.of(key), Instant.now()).size());
 
         given()
                 .cookie(SESSION_COOKIE, session.sessionToken())
@@ -967,6 +1120,7 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
                 .body("deleted", equalTo(true));
 
         QuarkusTransaction.requiringNew().run(() -> assertOwnedUserDataDeleted(fixture));
+        assertTrue(placeCache.fresh(Set.of(key), Instant.now()).isEmpty());
     }
 
     @Test

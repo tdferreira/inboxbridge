@@ -1,13 +1,29 @@
 import { useState } from 'react'
 import CollapsibleSection from '@/shared/components/CollapsibleSection'
 import LoadingButton from '@/shared/components/LoadingButton'
+import ResolvePlaces from './ResolvePlaces'
+import { deviceArea } from '@/lib/deviceLocation'
 import DeviceLocationValue from './DeviceLocationValue'
 import { authMethodLabel, formatDate } from '@/lib/formatters'
 import { buildRecentSessionTargetId } from '@/lib/sectionTargets'
 import './SessionsPanel.css'
 
-function SessionsPanel({
+function SessionsPanel(props) {
+  const areas = new Map()
+  if (props.placeLookupConfigured) {
+    for (const session of [...props.activeSessions, ...props.recentLogins]) {
+      const area = deviceArea(session)
+      if (area) areas.set(JSON.stringify(area), area)
+    }
+  }
+  // Invalidate consent, pending requests and labels whenever the set of destinations changes.
+  return <SessionList key={[...areas.keys()].sort().join('|')} areas={areas} {...props} />
+}
+
+function SessionList({
+  areas,
   activeSessions,
+  cachedPlaces = [],
   currentSessionCanRequestDeviceLocation = false,
   currentSessionDeviceLocationError = '',
   geoIpConfigured = false,
@@ -21,6 +37,14 @@ function SessionsPanel({
   requestCurrentDeviceLocationLoading = false,
   t
 }) {
+  const [resolved, setResolved] = useState(new Map())
+  const onPlace = (key, name) => setResolved((previous) => new Map(previous).set(key, name))
+  const places = new Map(resolved)
+  for (const { latitudeTenths, longitudeTenths, place } of cachedPlaces) {
+    const key = JSON.stringify({ latitudeTenths, longitudeTenths })
+    if (areas.has(key) && place) places.set(key, place)
+  }
+  const missing = new Map([...areas].filter(([key]) => !places.has(key)))
   const [collapsed, setCollapsed] = useState(false)
   const sessionKindLabel = (session) => t(session.sessionType === 'REMOTE' ? 'sessions.kindRemote' : 'sessions.kindBrowser')
   const canRequestCurrentDeviceLocation = (session) => (
@@ -33,16 +57,19 @@ function SessionsPanel({
   return (
     <CollapsibleSection
       actions={
-        <LoadingButton
-          className="secondary"
-          disabled={activeSessions.filter((session) => !session.current).length === 0}
-          isLoading={revokeOthersLoading}
-          loadingLabel={t('sessions.revokeOthersLoading')}
-          onClick={onRevokeOtherSessions}
-          type="button"
-        >
-          {t('sessions.revokeOthers')}
-        </LoadingButton>
+        <>
+          {!collapsed && missing.size > 0 && <ResolvePlaces areas={missing} onPlace={onPlace} t={t} />}
+          <LoadingButton
+            className="secondary"
+            disabled={activeSessions.filter((session) => !session.current).length === 0}
+            isLoading={revokeOthersLoading}
+            loadingLabel={t('sessions.revokeOthersLoading')}
+            onClick={onRevokeOtherSessions}
+            type="button"
+          >
+            {t('sessions.revokeOthers')}
+          </LoadingButton>
+        </>
       }
       className="sessions-panel"
       collapsed={collapsed}
@@ -63,7 +90,7 @@ function SessionsPanel({
         <div className="sessions-group">
           <div className="section-title sessions-group-title">{t('sessions.activeTitle')}</div>
           {activeSessions.length > 0 ? activeSessions.map((session) => (
-            <div key={session.id} className={`passkey-card session-card ${session.current ? 'session-card-current' : ''}`.trim()}>
+            <div key={`${session.sessionType || 'BROWSER'}:${session.id}`} className={`passkey-card session-card ${session.current ? 'session-card-current' : ''}`.trim()}>
               <div>
                 <strong>
                   {session.current ? t('sessions.currentSession') : t('sessions.activeSession')}
@@ -78,8 +105,8 @@ function SessionsPanel({
                 <DeviceLocationValue
                   fallbackLabel={session.deviceLocationLabel}
                   latitude={session.deviceLatitude}
-                  locale={locale}
                   longitude={session.deviceLongitude}
+                  place={places.get(JSON.stringify(deviceArea(session)))}
                   placeholderLabel={deviceLocationFallback(session)}
                   t={t}
                 /><br />
@@ -139,8 +166,8 @@ function SessionsPanel({
                 <DeviceLocationValue
                   fallbackLabel={session.deviceLocationLabel}
                   latitude={session.deviceLatitude}
-                  locale={locale}
                   longitude={session.deviceLongitude}
+                  place={places.get(JSON.stringify(deviceArea(session)))}
                   placeholderLabel={deviceLocationFallback(session)}
                   t={t}
                 /><br />

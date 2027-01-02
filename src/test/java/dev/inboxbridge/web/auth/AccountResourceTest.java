@@ -4,12 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
+import static org.mockito.Mockito.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import dev.inboxbridge.dto.ChangePasswordRequest;
 import dev.inboxbridge.dto.RemovePasswordRequest;
 import dev.inboxbridge.persistence.AppUser;
 import dev.inboxbridge.persistence.RemoteSession;
 import dev.inboxbridge.security.CurrentUserContext;
+import dev.inboxbridge.service.auth.SessionPlaceService;
 import dev.inboxbridge.service.admin.AppUserService;
 import dev.inboxbridge.service.polling.PollingLiveService;
 import dev.inboxbridge.service.auth.SessionClientInfoService;
@@ -94,8 +97,7 @@ class AccountResourceTest {
         assertEquals(true, result.providerRevoked());
     }
 
-    @Test
-    void sessionsIncludeRemoteSessions() {
+    private AccountResource accountWithSessions() {
         AccountResource resource = new AccountResource();
         resource.currentUserContext = new CurrentUserContext();
         AppUser user = new AppUser();
@@ -105,9 +107,34 @@ class AccountResourceTest {
         resource.userSessionService = new FakeAppUserSessionService();
         resource.remoteSessionService = new FakeRemoteSessionService();
         resource.geoIpLocationService = new FakeGeoIpLocationService(true);
+        resource.sessionPlaceService = mock(SessionPlaceService.class);
         resource.sessionClientInfoService = new SessionClientInfoService();
 
-        var response = resource.sessions();
+        return resource;
+    }
+
+    @Test
+    void resolvesOnlyVisibleAreasWithExplicitConsent() {
+        var resource = accountWithSessions();
+        var service = resource.sessionPlaceService;
+        when(service.configured()).thenReturn(true);
+        var request = new ObjectMapper().createObjectNode().put("latitudeTenths", 387).put("longitudeTenths", -91);
+        assertThrows(BadRequestException.class, () -> resource.sessionPlace(null));
+        assertThrows(BadRequestException.class, () -> resource.sessionPlace(request.put("consent", "true")));
+        assertThrows(BadRequestException.class, () -> resource.sessionPlace(request.put("consent", 1)));
+        assertThrows(BadRequestException.class, () -> resource.sessionPlace(request.put("consent", false)));
+        assertThrows(BadRequestException.class, () -> resource.sessionPlace(request.put("consent", true).put("latitudeTenths", 387.25)));
+        assertThrows(BadRequestException.class, () -> resource.sessionPlace(request.put("latitudeTenths", 388)));
+        verify(service, never()).resolve(any(), any());
+        var area = new SessionPlaceService.Area(387, -91);
+        when(service.resolve(5L, area)).thenReturn(java.util.Optional.of("Example"));
+        assertEquals("Example", resource.sessionPlace(request.put("latitudeTenths", 387)).place());
+        verify(service).resolve(5L, area);
+    }
+
+    @Test
+    void sessionsIncludeRemoteSessions() {
+        var response = accountWithSessions().sessions();
 
         assertEquals(2, response.activeSessions().size());
         assertEquals("REMOTE", response.activeSessions().get(0).sessionType());

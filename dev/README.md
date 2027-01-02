@@ -124,3 +124,32 @@ on a real deployment to run this check.
 The quick CI storage check also runs plain down/up against a running 16
 cluster with nested PGDATA. The full check hashes the stopped source before
 and after migration. Both exercise the standard deployment file.
+
+### Browser privacy regression
+
+After building and starting the isolated stack, run the following from the
+repository root. The disposable tools container installs Playwright and
+browser libraries, then runs the browsers as an unprivileged user. No test
+account, provider key or real location is needed. The test serves the actual
+bundle and headers through Playwright routing and intercepts all API requests
+and external navigations. It simulates permission denial and reset, checks the main and Go sign-in
+pages, ALTCHA registration and admin Preferences, and fails on unexpected
+external requests or CSP violations.
+
+```sh
+./scripts/dev frontend sh -ec '
+  mkdir /tmp/browsers && cd /tmp/browsers
+  npm install --ignore-scripts --no-fund --save-exact playwright@1.66.1
+  npm audit --audit-level=high
+  ./node_modules/.bin/playwright install-deps chromium firefox webkit
+  chown -R node:node /tmp/browsers
+  exec su -s /bin/sh node -c "./node_modules/.bin/playwright install chromium firefox webkit &&
+    node /workspace/scripts/validation/test-browser-privacy.mjs"
+'
+```
+
+For the proxy variant, run the release frontend image as `privacy-proxy`
+on the same isolated development network with `TLS_ENABLED=false`,
+`PUBLIC_HOSTNAME=inboxbridge.example.test` and no published port. Append
+`--proxy` to the Node command. The test supplies the HTTPS browser origin
+and passes the exact host to the private HTTP ingress.
