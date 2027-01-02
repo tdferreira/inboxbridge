@@ -1,7 +1,15 @@
 # Trust the local CA
 
 InboxBridge's Docker Compose setup generates a local certificate authority and
-uses it to sign the frontend/backend HTTPS certificates.
+uses it to sign the frontend, backend and PostgreSQL server certificates.
+New CAs declare critical certificate and revocation-list signing usage and
+a path length of zero. They issue service certificates directly.
+
+Upgrades retain an existing CA and key. Strict clients, including Python 3.13
+and later with default TLS settings, can reject older CAs that lack Key Usage.
+Check the public certificate with `openssl x509 -in certs/ca.crt -noout -ext keyUsage`.
+If affected, plan a coordinated CA and server certificate rotation and update
+client trust stores. Keep certificate and hostname verification enabled.
 
 Only `cert-init` mounts the CA signing key. Application/database containers see
 their own leaf certificate/key and a copy of the public CA in separate runtime

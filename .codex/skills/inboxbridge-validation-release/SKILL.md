@@ -78,6 +78,11 @@ mounts have correct permissions. Preserve CA-key isolation. The scanner and
 remaining findings are documented in `docs/SECURITY_REVIEW.md` and
 `docs/DEPENDENCIES.md`; never report zero vulnerabilities from a clean scan.
 
+Fresh CAs need critical signing Key Usage and a zero path length. Keep strict
+server-chain and hostname checks in `scripts/security/test-cert-init.sh`. A
+legacy CA can fail strict client checks. Preserve existing CA pairs and avoid
+disabling verification or rotating operator trust automatically.
+
 For the container-only local path use `./scripts/dev test-backend`,
 `./scripts/dev test-frontend`, `./scripts/dev build` and `./scripts/dev up`.
 This replaces host Maven/npm commands and the production Compose invocation.
