@@ -14,6 +14,7 @@ import dev.inboxbridge.security.CurrentUserContext;
 import dev.inboxbridge.security.RequireAuth;
 import dev.inboxbridge.service.admin.AppUserService;
 import dev.inboxbridge.service.auth.SessionPlaceService;
+import dev.inboxbridge.service.auth.SessionPlaceService.Area;
 import dev.inboxbridge.service.auth.GeoIpLocationService;
 import dev.inboxbridge.service.auth.PasskeyService;
 import dev.inboxbridge.service.polling.PollingLiveService;
@@ -175,19 +176,23 @@ public class AccountResource {
     @Path("/sessions/place")
     @Consumes(MediaType.APPLICATION_JSON)
     public PlaceResponse sessionPlace(JsonNode request) {
-        // Do not coerce strings, numbers or missing fields into consent or coordinates.
+        if (!sessionPlaceService.configured()) throw new WebApplicationException(503);
+
+        // Derive the permitted destinations from this account before consulting the request.
+        // A confirmation selects an existing area. Only server-derived values reach the provider.
+        var visible = sessions();
+        var areas = java.util.stream.Stream.concat(visible.activeSessions().stream(), visible.recentLogins().stream())
+                .flatMap(sample -> Area.from(sample).stream())
+                .toList();
         if (request == null || !request.path("consent").booleanValue()
                 || !request.path("latitudeTenths").isInt() || !request.path("longitudeTenths").isInt()) {
             throw new BadRequestException();
         }
-        if (!sessionPlaceService.configured()) throw new WebApplicationException(503);
-        // Recheck the account and the visible history window for every queued request.
-        var area = new SessionPlaceService.Area(request.get("latitudeTenths").intValue(), request.get("longitudeTenths").intValue());
-        var visible = sessions();
-        if (java.util.stream.Stream.concat(visible.activeSessions().stream(), visible.recentLogins().stream())
-                .noneMatch(area::matches)) {
-            throw new BadRequestException();
-        }
+        int latitude = request.get("latitudeTenths").intValue();
+        int longitude = request.get("longitudeTenths").intValue();
+        Area area = areas.stream()
+                .filter(candidate -> candidate.latitudeTenths() == latitude && candidate.longitudeTenths() == longitude)
+                .findFirst().orElseThrow(BadRequestException::new);
         return new PlaceResponse(sessionPlaceService.resolve(area).orElseThrow(() -> new WebApplicationException(502)));
     }
 

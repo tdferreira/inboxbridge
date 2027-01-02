@@ -584,10 +584,6 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
         given().cookie(SESSION_COOKIE, browser.sessionToken()).contentType("application/json").body(area)
                 .when().post(path).then().statusCode(403);
         given().cookie(SESSION_COOKIE, browser.sessionToken()).cookie(CSRF_COOKIE, browser.csrfToken())
-                .header(CSRF_HEADER, browser.csrfToken()).contentType("application/json")
-                .body(Map.of("latitudeTenths", 13, "longitudeTenths", -25))
-                .when().post(path).then().statusCode(400);
-        given().cookie(SESSION_COOKIE, browser.sessionToken()).cookie(CSRF_COOKIE, browser.csrfToken())
                 .header(CSRF_HEADER, browser.csrfToken()).contentType("application/json").body(area)
                 .when().post(path).then().statusCode(503);
 
@@ -597,6 +593,7 @@ class PostgresAuthenticatedEndpointsQuarkusTest {
         var visible = new SessionPlaceService.Area(13, -25);
         Mockito.when(places.resolve(visible)).thenReturn(java.util.Optional.of("Example"));
         for (var rejected : List.of(
+                Map.of("latitudeTenths", 13, "longitudeTenths", -25),
                 Map.of("latitudeTenths", 13, "longitudeTenths", -25, "consent", false),
                 Map.of("latitudeTenths", 13, "longitudeTenths", -25, "consent", "true"),
                 Map.of("latitudeTenths", 14, "longitudeTenths", -25, "consent", true))) {
