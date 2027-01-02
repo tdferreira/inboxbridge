@@ -58,6 +58,22 @@ an explicit PostgreSQL 18 volume, keep its override and volume selection.
    Do not reset the database or bypass its identity checks. Verify encrypted
    credentials before resuming polling. Make a new backup after acceptance.
 
+## Checking mail with a reused Message-ID
+
+Thanks to [@CarlosRoberts](https://github.com/CarlosRoberts) for reporting
+that older versions could skip a distinct message when its sender reused a
+`Message-ID`. Upgrading keeps existing checkpoints, so a normal poll can
+still miss a message skipped before the upgrade.
+
+If you suspect a gap, compare the bodies and attachments in both mailboxes.
+Keep the originals and disable automatic source cleanup during recovery.
+For IMAP, pause polling and copy the missing original into a watched folder
+so the server assigns a new UID. Mark the copy unread if you poll unread
+mail only. Resume polling and verify delivery before restoring cleanup.
+If the original is gone, check the source provider's recovery options or a
+mailbox backup. The InboxBridge database stores import metadata and cannot
+reconstruct message bodies.
+
 ## Why PostgreSQL 18?
 
 - **Post-quantum cryptography (PQC) for database traffic.** PostgreSQL 18

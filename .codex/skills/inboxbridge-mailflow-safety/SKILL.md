@@ -11,7 +11,8 @@ Load [`docs/ARCHITECTURE.md`](../../../docs/ARCHITECTURE.md) and the relevant ma
 
 - A source mailbox must stay bound to its own resolved destination mailbox, even during broad multi-user runs.
 - Dedupe and checkpoint continuity must remain stable across source-message identity, destination mailbox identity, and raw MIME hashing behavior.
-- Protocol-native source identity remains authoritative: IMAP prefers `folder + UIDVALIDITY + UID`, POP3 prefers `UIDL`, raw MIME SHA-256 is the main content fallback, and normalized `Message-ID` is only a last-resort same-source same-destination heuristic.
+- Match by source account and protocol key (IMAP folder + UIDVALIDITY + UID or POP3 UIDL) or exact original MIME SHA-256, scoped to the destination mailbox. Use the hash for fallback source keys. Treat Message-ID only as metadata, including in startup reconciliation.
+- Exercise reused headers with different bodies and attachments, sanitized originals, failed writes, replay and cleanup. Only a matching raw hash on an unsanitized import can authorize duplicate cleanup. Keep these cases in the CI and release mail regression checks.
 - UI-managed secrets and OAuth tokens must remain encrypted at rest. Browser OAuth exchange must fail hard when secure storage is unavailable.
 - Env-managed source accounts stay read-only and separate from DB-managed account mutation paths.
 - POP3 must not gain IMAP-only source-side actions such as move or flag changes.

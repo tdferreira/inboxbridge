@@ -1,6 +1,7 @@
 package dev.inboxbridge.service.polling;
 
 import static org.junit.jupiter.api.Assertions.*;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -10,10 +11,14 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import dev.inboxbridge.config.InboxBridgeConfig;
+import dev.inboxbridge.domain.FetchedMessage;
 import dev.inboxbridge.domain.RuntimeEmailAccount;
 import dev.inboxbridge.domain.SourceFetchMode;
+import dev.inboxbridge.dto.MailImportResponse;
+import dev.inboxbridge.persistence.ImportedMessageRepository;
 import dev.inboxbridge.persistence.SourcePollingSetting;
 import dev.inboxbridge.persistence.SourcePollingState;
+import dev.inboxbridge.service.destination.DestinationIdentityKeys;
 import dev.inboxbridge.service.mail.ImapIdleHealthService;
 import dev.inboxbridge.service.user.RuntimeEmailAccountService;
 import dev.inboxbridge.testsupport.PostgresQuarkusTestProfile;
@@ -38,6 +43,41 @@ class PostgresIdleSchedulerQuarkusTest {
     @Test
     void migratedDatabasePersistsAndIsolatesRecovery() {
         MailRecoveryQuarkusTest.exercise(recovery, stateService);
+    }
+
+    @Inject ImportDeduplicationService deduplication;
+    @Inject ImportedMessageRepository imports;
+
+    @Test
+    void reusedMessageIdSurvivesCommittedImportsAndPendingReplay() {
+        String id = "shared-" + UUID.randomUUID();
+        var source = MailRecoveryQuarkusTest.account(id, 1, id, InboxBridgeConfig.Protocol.IMAP);
+        var target = source.destination();
+        var now = Instant.now();
+        try {
+            for (long uid : List.of(101L, 102L)) {
+                String key = Long.toString(uid);
+                var message = new FetchedMessage(id, id + ":imap-folder-uid:SU5CT1g:42:" + key,
+                        Optional.of("<reused@example.test>"), now, Optional.of("INBOX"), 42L, uid, null,
+                        ("Message-ID: <reused@example.test>\r\n\r\nbody-" + key).getBytes(StandardCharsets.US_ASCII));
+                assertEquals(List.of(key), recovery.reserve(source, "INBOX", 42, List.of(key), 1, now));
+                assertFalse(deduplication.duplicateStatus(message, target).alreadyImported());
+                deduplication.recordImport(message, target, new MailImportResponse("accepted-" + key, "shared-thread"));
+
+                // Simulate interruption between committing the import and clearing the reservation.
+                assertEquals(List.of(key), recovery.reserve(source, "INBOX", 42, List.of(), 1, now.plusSeconds(241)));
+                assertTrue(deduplication.duplicateStatus(message, target).alreadyImported());
+                recovery.complete(source, message);
+            }
+            assertEquals(0, recovery.count(source));
+            assertEquals(102L, stateService.imapCheckpoint(id, DestinationIdentityKeys.forTarget(target),
+                    "INBOX").orElseThrow().lastSeenUid());
+            assertEquals(2L, QuarkusTransaction.requiringNew().call(() ->
+                    imports.count("sourceAccountId = ?1 and messageIdHeader = ?2", id, "reused@example.test")));
+        } finally {
+            recovery.remove(id);
+            QuarkusTransaction.requiringNew().run(() -> imports.deleteBySourceAccountIds(List.of(id)));
+        }
     }
 
     @Inject PollingService polling;

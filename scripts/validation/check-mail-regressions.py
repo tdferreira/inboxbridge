@@ -53,6 +53,7 @@ REQUIRED = {
         'reopenedFolderCannotSupplyAnUnidentifiedReplacement', 'toRawBytesFailsWhenFolderCannotBeReopened',
     ],
     'service.mail.MailSourceMessageMapperTest': [
+        'withoutProtocolIdentityTheFallbackUsesContentEvenWithMessageId',
         'emptyDownloadIsRejectedEvenWhenServerConfirmsZeroBytes', 'droppedDownloadIsRepeatedForTheSameUid',
         'onlyTheFirstOfSeveralBadMessagesIsDownloadedTwice', 'messageRemovedDuringReconnectRemainsPending',
         'renumberedMailboxNeverDeliversAnotherMessage', 'messagesAfterLostConnectionAreMarkedWithoutTryingThem',
@@ -84,8 +85,17 @@ REQUIRED = {
     'service.polling.SourcePollingStateServiceTest': [
         'firstUidCanBeAnchoredAtZero', 'retryDelayIsBoundedWithoutAbandonment',
     ],
+    'service.destination.DestinationIdentityUpgradeServiceTest': [
+        'upgradeBackfillsLegacyUserDestinationImportedMessagesAndCheckpoints',
+        'upgradeDropsLegacyImportedMessageWhenModernSourceKeyDuplicateAlreadyExists',
+        'upgradeDropsLegacyImportedMessageWhenModernRawShaDuplicateAlreadyExists',
+    ],
     'service.polling.ImportDeduplicationServiceTest': [
-        'sameSourceAndDestinationDedupesByMessageIdWhenSourceKeyAndMimeChange',
+        'reusedMessageIdDoesNotSuppressDifferentContent', 'changingOnlyAttachmentBytesRequiresAnotherImport',
+        'exactReplayUsesItsOwnSanitizationStatusDespiteSharedHeader',
+        'nativeKeyReplayWithChangedBytesCannotAuthorizeCleanup',
+        'differentSourcesStillShareRawMimeDedupeWithinOneDestinationIdentity',
+        'sameUserDifferentMailboxIdentityDoesNotShareDedupeState',
         'sanitizedImportKeepsOriginalMimeIdentityAndPreservesSourceOnDuplicateReplay',
     ],
     'service.polling.PollingSourceExecutionServiceTest': [
@@ -99,11 +109,19 @@ REQUIRED = {
         'anotherPageWakesIdleEvenAfterSuccessfulDelivery',
         'reservationsSurviveIndependentTransactionsAndStayScoped', 'invalidBatchRollsBackWithoutAdvancingCursor',
     ],
-    'service.polling.PostgresIdleSchedulerQuarkusTest': ['migratedDatabasePersistsAndIsolatesRecovery'],
+    'service.polling.PostgresIdleSchedulerQuarkusTest': [
+        'migratedDatabasePersistsAndIsolatesRecovery', 'reusedMessageIdSurvivesCommittedImportsAndPendingReplay',
+    ],
     'service.polling.PollingServiceGreenMailIntegrationTest': [
         'idleNotificationDeliversNewAttachmentExactlyOnceAfterInitialCatchUp',
         'silentOpenWatchTimesOutReconnectsAndImportsMissedMailExactlyOnce',
+        'imapReusedMessageIdImportsBothBodiesOnceAcrossPolls',
+        'imapCleanupFollowsBothSuccessfulImportsWithReusedMessageId',
         'messageIdMatchAloneCannotDeleteDifferentContent',
+        'pop3ReusedMessageIdImportsBothDistinctMessages',
+        'imapReusedMessageIdImportsDifferentContentAcrossFolders',
+        'imapMovedMessageIsRecognizedAsAlreadyImportedAfterFolderSwitch',
+        'gmailInvalidAttachmentIsRetriedAsSanitizedCopyWhileOriginalStaysInGreenmail',
         'multiFolderImapPollingTracksIndependentPerFolderCheckpointsAndDedupeScopes',
         'messageThatFailsAfterHigherUidWasImportedIsRetriedOnNextPoll',
         'messageThatCouldNotBeReadIsRetriedOnNextPollWhenLaterMessagesSucceeded',

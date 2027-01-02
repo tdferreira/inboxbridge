@@ -79,7 +79,9 @@ to deploy without compiling, including from an independently maintained fork.
 
 - Unified source account list in the UI, including read-only `.env` accounts and user-managed accounts
 - Per-user destination mailbox configuration
-- Import deduplication in PostgreSQL
+- [Import deduplication](docs/ARCHITECTURE.md#dedupe-strategy) in PostgreSQL using
+  source mailbox identifiers and exact message bytes. Distinct messages can
+  share a `Message-ID`.
 - WebAuthn passkey support for sign-in
 - User sessions with browser/device hints, Geo-IP, and optional browser-reported device location
 - Per-user notification history that survives refreshes and sign-in cycles
