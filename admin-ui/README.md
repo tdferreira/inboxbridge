@@ -161,7 +161,7 @@ Key design choices:
 - polling statistics requests now send the signed-in viewer's effective IANA timezone in `X-InboxBridge-Timezone`, so hourly and daily chart buckets are labeled and grouped in that account's chosen local time instead of raw UTC; auto-detect follows the current browser timezone, while manual override keeps the same account aligned across different devices or regions
 - changing that timezone preference now also triggers an immediate stats reload in the main workspace and admin dashboard, and later manual/background refreshes continue using the updated timezone instead of falling back to the previous one
 - admin users now get a workspace switcher that separates their normal user-facing setup flow from the deployment `Administration` controls
-- those admin/My InboxBridge workspaces are now also addressable through URL paths, with `/` remaining the canonical `My InboxBridge` workspace and `/admin` (or its translated admin slug) opening the administration workspace directly; older localized user slugs are normalized back to `/`
+- `/` is the canonical `My InboxBridge` workspace. Every locale has a user alias that redirects to `/` and an admin slug. For an administrator, `/admin` and every translated admin alias resolve to the current language's path. Other users return to `/`.
 - inside those workspaces, the movable content sections can now be reordered independently while the header and workspace switcher remain fixed in place
 - the default `My InboxBridge` order is `Quick Setup Guide`, `My Destination Mailbox`, `My Source Email Accounts`, `My Polling Settings`, `InboxBridge Go`, `My Statistics`
 - the default `Administration` order is `Quick Setup Guide`, `Global Polling Settings`, `OAuth Apps`, `Users`, `Authentication Security`, `Global Statistics`
@@ -427,10 +427,10 @@ The Gmail account area now has two modes:
 
 ## Remote control surface
 
-The `/remote` route is intentionally separate from the full admin workspace.
+Only `/remote` and `/remote/` open InboxBridge Go. Keep its PWA entry point, API paths, extension handoff and OAuth callbacks stable across languages.
+The Go worker caches the query-free Go shell, its manifest and icon, and the same-origin JS and CSS bundles. Other navigations, including OAuth callbacks, bypass it.
 
-It reuses the same InboxBridge account identity, but it does not reuse the broad admin-ui session cookie.
-Instead it signs in through `/api/remote/auth/...`, stores a remote-only session cookie plus CSRF cookie, and talks only to `/api/remote/...`.
+Go reuses the InboxBridge account identity. It signs in through `/api/remote/auth/...`, stores its own session and CSRF cookies, and talks only to `/api/remote/...`.
 
 That remote surface is deliberately optimized for:
 
@@ -450,8 +450,13 @@ The helper layer normalizes the backend's wrapped WebAuthn response shape of `{"
 The admin UI and InboxBridge Go support the 24 official EU languages, Ukrainian,
 Japanese and Simplified Chinese. Portuguese has separate Portugal and Brazil
 catalogs. The language menu uses each language’s own name. Chinese tags,
-including `zh-Hant`, `zh-TW` and `yue`, all use `zh`. Japanese and the other
-new languages retain `/` and `/admin`. GitHub Pages mirrors these locales with separate site
+including `zh-Hant`, `zh-TW` and `yue`, all use `zh`. Keep the [workspace route catalog](src/lib/workspaceRouteSegments.json)
+in sync with the locale list. Generated paths use lowercase ASCII. Native spellings
+are accepted as direct links. For administrators, `/správa` and `/sprava` both open
+`/sprava` in Czech or Slovak. `/管理` opens `/kanri` in Japanese and `/guanli`
+in Chinese. The active language determines the displayed URL. Keep existing
+links valid when labels change.
+GitHub Pages mirrors these locales with separate site
 messages. The browser extensions have independent translation catalogs.
 
 When changing `src/lib/i18n/locales/en.js`, update every translation in the

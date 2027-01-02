@@ -8,6 +8,7 @@ import subprocess
 import sys
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,6 +52,25 @@ class RuntimeSecurityTests(unittest.TestCase):
         status, _, body = request("/api/health/summary")
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {"status": "UP"})
+
+    def test_workspace_deep_links(self):
+        # A fresh browser navigation must receive the same SPA and security policy as root.
+        catalog = ROOT / "admin-ui/src/lib/workspaceRouteSegments.json"
+        routes = json.loads(catalog.read_text(encoding="utf-8"))
+        aliases = {urllib.parse.quote("/" + segment)
+                   for pair in routes.values() for segment in pair.values()}
+        status, headers, shell = request("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'<div id="root">', shell)
+        for path in ("/remote", "/remote/", *sorted(aliases)):
+            with self.subTest(path=path):
+                status, response_headers, body = request(path)
+                self.assertEqual(status, 200)
+                self.assertEqual(response_headers.get_content_type(), "text/html")
+                self.assertEqual(body, shell)
+                for header in ("Content-Security-Policy", "Permissions-Policy"):
+                    self.assertTrue(headers.get(header), header)
+                    self.assertEqual(response_headers.get_all(header), headers.get_all(header))
 
     def test_anonymous_access_and_oauth_state_enforcement(self):
         for path in ("/api/auth/me", "/api/account/sessions", "/api/admin/users"):

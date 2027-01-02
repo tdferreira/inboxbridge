@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from './App'
+import { languageOptions } from '@/lib/i18n'
+import { WORKSPACE_ROUTE_SEGMENTS } from '@/lib/workspaceRoutes'
 import { resetCurrentFormattingDateFormat } from '@/lib/formatters'
 import { resetCurrentFormattingTimeZone } from '@/lib/timeZonePreferences'
 import { clearLocalStorage, createWorkspaceRouteFetch, htmlError, jsonResponse, textError } from '@/test/appTestHelpers'
@@ -2508,6 +2510,38 @@ describe('App', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/api/app/destination-config/folders')
   })
 
+  describe.each(languageOptions)('workspace links in %s', (locale) => {
+    const { user, admin, nativeUser, nativeAdmin } = WORKSPACE_ROUTE_SEGMENTS[locale]
+    const userLinks = [user, nativeUser].filter(Boolean)
+    const adminLinks = [admin, nativeAdmin].filter(Boolean)
+
+    it.each([
+      ...adminLinks.map((link) => ['ADMIN', link, 'admin']),
+      ...userLinks.map((link) => ['ADMIN', link, 'user']),
+      ...[...adminLinks, ...userLinks].map((link) => ['USER', link, 'user'])
+    ])('opens the correct workspace for %s at /%s', async (role, segment, expected) => {
+      window.localStorage.setItem('inboxbridge.language', locale)
+      window.history.replaceState({}, '', '/' + encodeURIComponent(segment))
+      const fetchMock = createWorkspaceRouteFetch({
+        session: {
+          id: 1, username: 'sample', role, approved: true, mustChangePassword: false,
+          passkeyCount: 0, passwordConfigured: true, deviceLocationCaptured: true
+        },
+        uiPreferences: { language: locale }
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      const { container } = render(<App />)
+
+      await waitFor(() => {
+        expect(container.querySelector('[data-workspace-key]')).toHaveAttribute('data-workspace-key', expected)
+        expect(window.location.pathname).toBe(expected === 'admin' ? '/' + admin : '/')
+      })
+      if (role === 'USER') {
+        expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/admin/'))).toBe(false)
+      }
+    })
+  })
+
   it('opens the administration workspace directly from /admin for admins', async () => {
     window.history.replaceState({}, '', '/admin')
     const fetchMock = createWorkspaceRouteFetch({
@@ -2588,7 +2622,10 @@ describe('App', () => {
     expect(screen.getByText('My Destination Mailbox', { selector: '.section-title' })).toBeInTheDocument()
   })
 
-  it('translates explicit workspace URLs when the language changes', async () => {
+  it.each([
+    ['Português (Portugal)', 'administracao', 'Administração'],
+    ['日本語', 'kanri', '管理']
+  ])('translates explicit workspace URLs when the language changes to %s', async (language, slug, label) => {
     window.history.replaceState({}, '', '/admin')
     const fetchMock = createWorkspaceRouteFetch({
       session: {
@@ -2611,12 +2648,12 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Language' }))
     expect(screen.getByRole('menuitemradio', { name: '日本語' })).toHaveTextContent('🇯🇵')
     expect(screen.getByRole('menuitemradio', { name: '中文' })).toHaveTextContent('🇨🇳')
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Português (Portugal)' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: language }))
 
     await waitFor(() => {
-      expect(window.location.pathname).toBe('/administracao')
+      expect(window.location.pathname).toBe('/' + slug)
     }, { timeout: 4000 })
-    expect(await screen.findByRole('tab', { name: 'Administração', selected: true })).toBeInTheDocument()
+    expect(await screen.findByRole('tab', { name: label, selected: true })).toBeInTheDocument()
   })
 
   it('persists the newly selected manual timezone preference', async () => {

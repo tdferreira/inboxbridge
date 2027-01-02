@@ -300,6 +300,16 @@ cross-browser modules plus concrete `chromium/` and `firefox/` targets.
 
 The remote page is also the only installable PWA surface in InboxBridge. The main `My InboxBridge` workspace remains a normal authenticated web app, while `/remote` can expose a browser install prompt when the origin is trusted and the browser considers it installable.
 
+Only the exact paths `/remote` and `/remote/` select the Go application. The
+worker runs at the origin root to support the existing install URL. Its cache
+is limited to query-free Go navigations, the manifest and icon, and same-origin
+JavaScript and CSS bundles. It leaves API requests, OAuth callbacks, extension
+handoffs and all other navigations to the browser. The main application resolves
+localized workspace aliases separately and checks the signed-in role before
+selecting the admin workspace. Its [route catalog](../admin-ui/src/lib/workspaceRouteSegments.json)
+defines ASCII paths and accepted native spellings. Only ASCII paths are emitted.
+API authorization remains server-side.
+
 ## Database upgrades
 
 The standard [PostgreSQL 18 deployment](SETUP.md#postgresql-16-to-18)
