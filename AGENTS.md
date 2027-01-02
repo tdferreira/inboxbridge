@@ -8,7 +8,7 @@ Standing instructions for future agents working in this repository.
 - Treat [CONTEXT.md](CONTEXT.md) as the source of truth for cross-chat memory in this repository, and keep it up to date when meaningful behavior, architecture, validation expectations, or runtime constraints change.
 - Keep documentation current whenever behavior, UI copy, setup flow, architecture, workflow expectations, or runtime constraints change.
 - Keep the root [README.md](README.md) focused on presenting the project to the broader open-source community: what InboxBridge is, who it is for, its main capabilities and limits, how to run it, how to configure it, and where to find deeper docs. Avoid turning the root README into a repository-administration, GitHub-settings, or workflow-operations guide unless that information is directly relevant to normal users or contributors.
-- Keep the Codex helper skills under [`.codex/skills`](.codex/skills), and any other agent-skill files in their respective folders, up to date with meaningful and relevant repository knowledge whenever those skill instructions would otherwise lag behind the product, architecture, validation path, or workflow requirements.
+- Maintain each project skill once in [`.agents/skills`](.agents/skills). Keep it current when product behavior, architecture, validation or workflow changes. Update the [skill index](#shared-skills) when adding, renaming or removing a skill.
 - Document code properly. New or changed code should include clear, maintainable naming and any concise comments needed to explain non-obvious behavior, invariants, or tricky control flow.
 - Add or update tests for every behavior change, aiming for the highest practical regression coverage for the affected area rather than minimal happy-path coverage.
 - For any feature or bug fix that impacts communication with an email server, mailbox polling, mailbox import, deduplication, folder handling, or other protocol-facing behavior, include integration coverage with `greenmail-junit5` in addition to any narrower unit tests.
@@ -24,18 +24,31 @@ Standing instructions for future agents working in this repository.
 
 ## AI agent routing
 
-If you are an AI agent working in this repository, start by reading this file, then load only the additional Markdown docs needed for the task.
+Start here. Load only the skills and documents relevant to the task. If your
+tool doesn't discover a skill, open its linked `SKILL.md` and follow it as
+Markdown. If several paths expose the same skill, use it once.
 
-Use these task routes:
+### Shared skills
 
-- Broad or unclear repo work: apply the general guardrails in this file first, then read [README.md](README.md), [CONTEXT.md](CONTEXT.md), and any relevant docs.
-- Quarkus backend, persistence, auth, OAuth, polling engine, or REST changes: also read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- React admin UI, `/remote`, translation, or layout changes: also read [admin-ui/README.md](admin-ui/README.md).
-- Polling, mailbox import, dedupe, live controls, or source/destination isolation changes: treat mailbox-to-destination isolation and encrypted secret handling as hard invariants and re-read the relevant polling/mailflow sections in [CONTEXT.md](CONTEXT.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- Setup, OAuth callback, TLS, hostname, passkey, or operator bootstrap changes: also read [docs/SETUP.md](docs/SETUP.md), [docs/OAUTH_SETUP.md](docs/OAUTH_SETUP.md), and [docs/TRUST_LOCAL_CA.md](docs/TRUST_LOCAL_CA.md).
-- End-of-task validation, PR, or handoff work: follow the validation and commit-message requirements in this file and check [CONTRIBUTING.md](CONTRIBUTING.md) if needed.
+| When to use it | Skill |
+| --- | --- |
+| Starting any task. For broad or unclear work, also read [README.md](README.md) and [CONTEXT.md](CONTEXT.md). | [`inboxbridge-worktree-guardrails`](.agents/skills/inboxbridge-worktree-guardrails/SKILL.md) |
+| Changing the backend, persistence, auth, OAuth, polling or REST. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). | [`inboxbridge-backend-change`](.agents/skills/inboxbridge-backend-change/SKILL.md) |
+| Designing, reviewing or refactoring Quarkus services and tests | [`inboxbridge-quarkus-best-practices`](.agents/skills/inboxbridge-quarkus-best-practices/SKILL.md) |
+| Changing the admin UI, `/remote`, translations or layout. Read [admin-ui/README.md](admin-ui/README.md). | [`inboxbridge-admin-ui-change`](.agents/skills/inboxbridge-admin-ui-change/SKILL.md) |
+| Designing or refactoring React components, hooks, state or styles | [`inboxbridge-react-best-practices`](.agents/skills/inboxbridge-react-best-practices/SKILL.md) |
+| Working on Chromium, Firefox or Safari extensions | [`inboxbridge-browser-extension-best-practices`](.agents/skills/inboxbridge-browser-extension-best-practices/SKILL.md) |
+| Changing polling, import, deduplication, live controls or source/destination isolation | [`inboxbridge-mailflow-safety`](.agents/skills/inboxbridge-mailflow-safety/SKILL.md) |
+| Validating changes, preparing a PR or handing off work. Follow the commit rules above and consult [CONTRIBUTING.md](CONTRIBUTING.md) as needed. | [`inboxbridge-validation-release`](.agents/skills/inboxbridge-validation-release/SKILL.md) |
+| Only when the user explicitly requests stronger pushback or a devil's advocate review | [`inboxbridge-high-skepticism-mode`](.agents/skills/inboxbridge-high-skepticism-mode/SKILL.md) |
 
-This repository also includes Codex-native helper skills under [`.codex/skills`](.codex/skills). Those files are primarily for Codex and are not portable to every AI tool, so any agent that does not understand Codex skills should treat this `AGENTS.md` file as the portable source of workflow instructions and use the `.codex/skills` files only as optional extra references.
+For mailflow changes, re-read the polling sections in [CONTEXT.md](CONTEXT.md)
+and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Preserve mailbox-to-destination
+isolation and encrypted secret handling.
+
+For setup, OAuth callbacks, TLS, hostnames, passkeys or operator bootstrap,
+also read [docs/SETUP.md](docs/SETUP.md), [docs/OAUTH_SETUP.md](docs/OAUTH_SETUP.md)
+and [docs/TRUST_LOCAL_CA.md](docs/TRUST_LOCAL_CA.md).
 
 ## Interaction modes
 
@@ -49,12 +62,6 @@ Baseline expectations:
 - point out weak logic, blind spots, and missing constraints early
 - keep praise specific and evidence-based instead of automatic
 - when something will not work, say so clearly and early
-
-If a user explicitly asks for stronger pushback, harsher assumption-testing, or
-devil's-advocate feedback beyond that baseline, agents may use the Codex skill
-`inboxbridge-high-skepticism-mode` under [`.codex/skills`](.codex/skills) as
-an intensified interaction mode rather than treating that skill as the default
-home of the repository's general communication policy.
 
 ## Security rules
 
