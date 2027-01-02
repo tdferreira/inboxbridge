@@ -14,6 +14,7 @@ import dev.inboxbridge.service.user.UserPollingSettingsService;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -241,41 +242,133 @@ class PollingServiceGreenMailIntegrationTest {
     }
 
     @Test
-    void imapMessageIdDedupeSuppressesReimportWhenUidAndMimeChange() throws Exception {
-        appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "alpha", "First imported message", "<stable-imap@example.com>");
-        appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "beta", "Second imported message variant", "<stable-imap@example.com>");
+    void imapReusedMessageIdImportsBothBodiesOnceAcrossPolls() throws Exception {
+        var imports = new RecordingImportedMessageRepository();
+        var checkpoints = new InMemoryReadyCheckpointSourcePollingStateService();
+        var accounts = List.of(runtimeAccount());
+        var service = pollService(accounts, imports, checkpoints);
+        var sent = Instant.parse("2026-04-04T10:00:00Z");
+        String id = "<reused@example.test>";
+        appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "same", "A", id, sent);
+        assertEquals(1, service.runPoll("greenmail:first").getImported());
 
-        RecordingImportedMessageRepository importedMessageRepository = new RecordingImportedMessageRepository();
-        PollRunResult result = pollService(
-                List.of(runtimeAccount()),
-                importedMessageRepository,
-                new ReadySourcePollingStateService())
-                .runPoll("greenmail-integration:imap-message-id-dedupe");
+        appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "same", "B", id, sent);
+        var second = service.runPoll("greenmail:second");
+        assertTrue(second.getErrorDetails().isEmpty());
+        assertEquals(1, second.getFetched());
+        assertEquals(1, second.getImported());
+        assertEquals(0, second.getDuplicates());
+        assertEquals(2L, checkpoints.imapCheckpoint(accounts.getFirst().id(),
+                DestinationIdentityKeys.forTarget(accounts.getFirst().destination()), "INBOX").orElseThrow().lastSeenUid());
+        var next = service.runPoll("greenmail:next");
+        assertTrue(next.getErrorDetails().isEmpty());
+        assertEquals(0, next.getFetched());
+        var restarted = pollService(accounts, imports, checkpoints);
+        var resumed = restarted.runPoll("greenmail:restart");
+        assertTrue(resumed.getErrorDetails().isEmpty());
+        assertEquals(0, resumed.getFetched());
+        assertEquals(List.of("same", "same"), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
+        try (Store store = Session.getInstance(new Properties()).getStore("imap")) {
+            store.connect("127.0.0.1", destinationMail.getImap().getPort(), DESTINATION_USERNAME, DESTINATION_PASSWORD);
+            try (Folder folder = store.getFolder(DESTINATION_FOLDER)) {
+                folder.open(Folder.READ_ONLY);
+                assertEquals(2, folder.getMessageCount());
+                assertEquals("A", textContent(folder.getMessage(1)).strip());
+                assertEquals("B", textContent(folder.getMessage(2)).strip());
+            }
+        }
+        var firstRow = imports.importedMessages.getFirst();
+        var secondRow = imports.importedMessages.getLast();
+        assertNotEquals(firstRow.sourceMessageKey, secondRow.sourceMessageKey);
+        assertNotEquals(firstRow.rawSha256, secondRow.rawSha256);
+        assertEquals("reused@example.test", firstRow.messageIdHeader);
+        assertEquals(firstRow.messageIdHeader, secondRow.messageIdHeader);
 
-        assertEquals(2, result.getFetched());
-        assertEquals(1, result.getImported());
-        assertEquals(1, result.getDuplicates());
-        assertEquals(List.of("alpha"), listSubjects(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD, DESTINATION_FOLDER));
+        // A byte-identical copy under another UID must still be a duplicate.
+        appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "same", "A", id, sent);
+        var replay = restarted.runPoll("greenmail:repeat");
+        assertTrue(replay.getErrorDetails().isEmpty());
+        assertEquals(1, replay.getDuplicates());
+        assertEquals(0, replay.getImported());
+        assertEquals(2, imports.importedMessages.size());
+        assertEquals(List.of("same", "same"), importedSubjects());
     }
 
     @Test
     void messageIdMatchAloneCannotDeleteDifferentContent() throws Exception {
+        String id = "<attachment@example.test>";
+        var source = runtimeGmailApiAccount("INBOX", "", new SourcePostPollSettings(
+                false, SourcePostPollAction.DELETE, Optional.empty()));
+        var imports = new RecordingImportedMessageRepository();
+        var checkpoints = new InMemoryReadyCheckpointSourcePollingStateService();
+        var attempts = new ArrayList<byte[]>();
+        var gmail = new GmailImportService() {
+            @Override
+            public GmailImportResponse importMessage(GmailTarget target, byte[] raw, List<String> labels) {
+                attempts.add(raw.clone());
+                if (attempts.size() == 2) {
+                    throw new IllegalStateException("Connection reset");
+                }
+                return new GmailImportResponse("accepted-" + attempts.size(), "thread");
+            }
+        };
+        var destination = new GmailApiMailDestinationService(gmail, new FixedGmailLabelService(), new GmailMessageSanitizer());
+        var service = pollService(List.of(source), imports, checkpoints, destination);
+        appendMessageWithAttachment(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "same", "body",
+                id, "document.bin", "first");
+        assertEquals(1, service.runPoll("greenmail:attachment-first").getImported());
+        assertEquals(List.of(), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
+
+        appendMessageWithAttachment(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "same", "body",
+                id, "document.bin", "other");
+        var failed = service.runPoll("greenmail:attachment-failure");
+        assertEquals(1, failed.getErrors().size());
+        assertTrue(failed.getErrors().getFirst().contains("Connection reset"));
+        assertEquals(0, failed.getImported());
+        assertEquals(0, failed.getDuplicates());
+        assertEquals(1, imports.importedMessages.size());
+        assertEquals(List.of("same"), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
+
+        var restarted = pollService(List.of(source), imports, checkpoints, destination);
+        var retry = restarted.runPoll("greenmail:attachment-retry");
+        assertTrue(retry.getErrorDetails().isEmpty());
+        assertEquals(1, retry.getImported());
+        assertEquals(0, retry.getDuplicates());
+        assertEquals(0, restarted.runPoll("greenmail:attachment-done").getFetched());
+        assertEquals(List.of(), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
+        assertEquals(2, imports.importedMessages.size());
+        assertEquals(3, attempts.size());
+        assertArrayEquals(attempts.get(1), attempts.get(2));
+        for (int i : List.of(0, 2)) {
+            var message = new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(attempts.get(i)));
+            assertEquals(id, message.getMessageID());
+            var parts = (Multipart) message.getContent();
+            try (var bytes = parts.getBodyPart(1).getInputStream()) {
+                assertEquals(i == 0 ? "first" : "other", new String(bytes.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+    }
+
+    @Test
+    void imapCleanupFollowsBothSuccessfulImportsWithReusedMessageId() throws Exception {
         appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "alpha", "First content",
                 "<reused@example.test>", Instant.parse("2026-04-04T10:00:00Z"));
         appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "beta", "Different content",
                 "<reused@example.test>", Instant.parse("2026-04-04T10:01:00Z"));
         var source = runtimeAccountWithPostPollSettings(new SourcePostPollSettings(
                 false, SourcePostPollAction.DELETE, Optional.empty()));
-        var result = pollService(source).runPoll("greenmail-integration:message-id-only-delete");
+        var imports = new RecordingImportedMessageRepository();
+        var result = pollService(List.of(source), imports).runPoll("greenmail-integration:message-id-only-delete");
         assertTrue(result.getErrorDetails().isEmpty());
-        assertEquals(1, result.getImported());
-        assertEquals(1, result.getDuplicates());
-        assertEquals(List.of("alpha"), listSubjects(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD, DESTINATION_FOLDER));
-        assertEquals(List.of("beta"), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
+        assertEquals(2, result.getImported());
+        assertEquals(0, result.getDuplicates());
+        assertEquals(2, imports.importedMessages.size());
+        assertEquals(List.of("alpha", "beta"), importedSubjects());
+        assertEquals(List.of(), listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
     }
 
     @Test
-    void pop3MessageIdDedupeSuppressesReimportWhenUidlAndMimeChange() throws Exception {
+    void pop3ReusedMessageIdImportsBothDistinctMessages() throws Exception {
         appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "alpha", "First POP imported message", "<stable-pop@example.com>");
         appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "beta", "Second POP imported message variant", "<stable-pop@example.com>");
 
@@ -289,9 +382,10 @@ class PollingServiceGreenMailIntegrationTest {
                 .runPoll("greenmail-integration:pop3-message-id-dedupe");
 
         assertEquals(2, result.getFetched());
-        assertEquals(1, result.getImported());
-        assertEquals(1, result.getDuplicates());
-        assertEquals(List.of("alpha"), listSubjects(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD, DESTINATION_FOLDER));
+        assertTrue(result.getErrorDetails().isEmpty());
+        assertEquals(2, result.getImported());
+        assertEquals(0, result.getDuplicates());
+        assertEquals(List.of("alpha", "beta"), importedSubjects());
     }
 
     @Test
@@ -893,6 +987,19 @@ class PollingServiceGreenMailIntegrationTest {
                 List.of("sanitize-blocked-attachment"),
                 listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
         assertTrue(importedMessageRepository.importedMessages.getFirst().contentSanitized);
+
+        // Replay the preserved original alongside an unrelated, safe message with its ID.
+        appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "safe", "New content",
+                "<sanitize-blocked-attachment@example.com>");
+        var replay = pollService(List.of(account), importedMessageRepository,
+                new ReadySourcePollingStateService(), destinationService).runPoll("greenmail:sanitized-replay");
+        assertTrue(replay.getErrorDetails().isEmpty());
+        assertEquals(1, replay.getDuplicates());
+        assertEquals(1, replay.getImported());
+        assertEquals(3, importService.rawMessages.size());
+        assertEquals("New content", rawTextContent(importService.rawMessages.getLast()).strip());
+        assertEquals(List.of("sanitize-blocked-attachment"),
+                listSubjects(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX"));
     }
 
     @ParameterizedTest
@@ -994,7 +1101,7 @@ class PollingServiceGreenMailIntegrationTest {
     }
 
     @Test
-    void imapMessageIdFallbackStillSuppressesReimportAcrossFolderSwitches() throws Exception {
+    void imapReusedMessageIdImportsDifferentContentAcrossFolders() throws Exception {
         appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "INBOX", "inbox-alpha", "Inbox variant", "<imap-stable-message@example.com>");
         appendMessage(sourceMail, SOURCE_USERNAME, SOURCE_PASSWORD, "Projects/2026", "project-alpha", "Project variant", "<imap-stable-message@example.com>");
 
@@ -1018,9 +1125,9 @@ class PollingServiceGreenMailIntegrationTest {
                 .runPoll("greenmail-integration:imap-folder-message-id:second");
 
         assertEquals(1, secondRun.getFetched());
-        assertEquals(0, secondRun.getImported());
-        assertEquals(1, secondRun.getDuplicates());
-        assertEquals(List.of("inbox-alpha"), listSubjects(destinationMail, DESTINATION_USERNAME, DESTINATION_PASSWORD, DESTINATION_FOLDER));
+        assertEquals(1, secondRun.getImported());
+        assertEquals(0, secondRun.getDuplicates());
+        assertEquals(List.of("inbox-alpha", "project-alpha"), importedSubjects());
     }
 
     @Test
@@ -2458,29 +2565,6 @@ class PollingServiceGreenMailIntegrationTest {
         private final List<ImportedMessage> importedMessages = new java.util.concurrent.CopyOnWriteArrayList<>();
 
         @Override
-        public boolean existsBySourceMessageKey(String destinationIdentityKey, String sourceAccountId, String sourceMessageKey) {
-            return importedMessages.stream().anyMatch((message) ->
-                    destinationIdentityKey.equals(message.destinationIdentityKey)
-                            && sourceAccountId.equals(message.sourceAccountId)
-                            && sourceMessageKey.equals(message.sourceMessageKey));
-        }
-
-        @Override
-        public boolean existsByRawSha256(String destinationIdentityKey, String rawSha256) {
-            return importedMessages.stream().anyMatch((message) ->
-                    destinationIdentityKey.equals(message.destinationIdentityKey)
-                            && rawSha256.equals(message.rawSha256));
-        }
-
-        @Override
-        public boolean existsByMessageIdHeader(String destinationIdentityKey, String sourceAccountId, String messageIdHeader) {
-            return importedMessages.stream().anyMatch((message) ->
-                    destinationIdentityKey.equals(message.destinationIdentityKey)
-                            && sourceAccountId.equals(message.sourceAccountId)
-                            && messageIdHeader.equals(message.messageIdHeader));
-        }
-
-        @Override
         public Optional<ImportedMessage> findBySourceMessageKey(
                 String destinationIdentityKey,
                 String sourceAccountId,
@@ -2497,18 +2581,6 @@ class PollingServiceGreenMailIntegrationTest {
             return importedMessages.stream().filter((message) ->
                     destinationIdentityKey.equals(message.destinationIdentityKey)
                             && rawSha256.equals(message.rawSha256))
-                    .findFirst();
-        }
-
-        @Override
-        public Optional<ImportedMessage> findByMessageIdHeader(
-                String destinationIdentityKey,
-                String sourceAccountId,
-                String messageIdHeader) {
-            return importedMessages.stream().filter((message) ->
-                    destinationIdentityKey.equals(message.destinationIdentityKey)
-                            && sourceAccountId.equals(message.sourceAccountId)
-                            && messageIdHeader.equals(message.messageIdHeader))
                     .findFirst();
         }
 
@@ -2747,7 +2819,7 @@ class PollingServiceGreenMailIntegrationTest {
                         400,
                         "{\"error\":{\"status\":\"INVALID_ARGUMENT\",\"message\":\"Invalid attachment. Please check https://support.google.com/mail/answer/6590.\"}}");
             }
-            return new GmailImportResponse("gmail-message-sanitized", "thread-sanitized");
+            return new GmailImportResponse("gmail-message-" + rawMessages.size(), "thread-sanitized");
         }
     }
 

@@ -21,6 +21,10 @@ public final class PostgresQuarkusTestProfile implements QuarkusTestProfile {
         return Map.of(
                 // Endpoint persistence tests should not race the real 5-second
                 // poll scheduler against placeholder mailbox hosts.
-                "quarkus.scheduler.enabled", "false");
+                "quarkus.scheduler.enabled", "false",
+                // The missing-client regression requires an unconfigured shared Gmail account.
+                "inboxbridge.gmail.client-id", "replace-me",
+                "inboxbridge.gmail.client-secret", "replace-me",
+                "inboxbridge.gmail.refresh-token", "replace-me");
     }
 }

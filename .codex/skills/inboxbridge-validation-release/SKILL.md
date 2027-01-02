@@ -54,6 +54,7 @@ The proposed commit message must include:
 - a semantic subject line
 - a detailed body
 - enough scope that a teammate can understand the whole pending commit without rereading the diff
+- a `Reported-by: @handle` trailer for each reporter of a fixed issue. Match the credit in the fix documentation and respect requests for anonymity.
 
 ## Supporting docs
 

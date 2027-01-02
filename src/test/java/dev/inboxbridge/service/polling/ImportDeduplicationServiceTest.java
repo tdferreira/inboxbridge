@@ -1,8 +1,10 @@
 package dev.inboxbridge.service.polling;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,7 +50,7 @@ class ImportDeduplicationServiceTest {
     }
 
     @Test
-    void sameSourceAndDestinationDedupesByMessageIdWhenSourceKeyAndMimeChange() {
+    void reusedMessageIdDoesNotSuppressDifferentContent() {
         ImportDeduplicationService service = service();
         ImapAppendDestinationTarget target = destination("user-destination:7", "first@example.com");
         FetchedMessage first = message(
@@ -64,9 +66,62 @@ class ImportDeduplicationServiceTest {
 
         service.recordImport(first, target, new MailImportResponse("dest-1", "thread-1"));
 
+        assertFalse(service.alreadyImported(second, target));
+        assertFalse(service.duplicateStatus(second, target).alreadyImported());
+        service.recordImport(second, target, new MailImportResponse("dest-2", "thread-1"));
         assertTrue(service.alreadyImported(second, target));
-        assertTrue(service.duplicateStatus(second, target).preserveSourceOriginal());
+        assertFalse(service.duplicateStatus(second, target).preserveSourceOriginal());
         assertFalse(service.duplicateStatus(first, target).preserveSourceOriginal());
+    }
+
+    @Test
+    void changingOnlyAttachmentBytesRequiresAnotherImport() {
+        var service = service();
+        var target = destination("user-destination:7", "first@example.com");
+        String id = "shared@example.test";
+        String headers = "Message-ID: <" + id + ">\r\nMIME-Version: 1.0\r\n"
+                + "Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n"
+                + "Content-Disposition: attachment; filename=sample.bin\r\n\r\n";
+        var first = message("source-1", "uid:10", id, (headers + "YQ==").getBytes(StandardCharsets.US_ASCII));
+        var second = message("source-1", "uid:11", id, (headers + "Yg==").getBytes(StandardCharsets.US_ASCII));
+        service.recordImport(first, target, new MailImportResponse("dest-1", "thread-1"));
+
+        assertFalse(service.alreadyImported(second, target));
+        assertFalse(service.duplicateStatus(second, target).alreadyImported());
+    }
+
+    @Test
+    void exactReplayUsesItsOwnSanitizationStatusDespiteSharedHeader() {
+        var service = service();
+        var target = destination("user-destination:7", "first@example.com");
+        String id = "shared@example.test";
+        byte[] original = rawMessage(id, "original");
+        byte[] changed = rawMessage(id, "changed");
+        var first = message("source-1", "uid:10", id, original);
+        var second = message("source-1", "uid:11", id, changed);
+        service.recordImport(first, target, new MailImportResponse("dest-1", "thread", List.of("blocked.exe")));
+
+        assertFalse(service.alreadyImported(second, target));
+        assertFalse(service.duplicateStatus(second, target).alreadyImported());
+        service.recordImport(second, target, new MailImportResponse("dest-2", "thread"));
+
+        // A new UID forces both replays through the raw MIME lookup.
+        assertEquals(new ImportDeduplicationService.DuplicateStatus(true, true),
+                service.duplicateStatus(message("source-1", "uid:12", id, original), target));
+        assertEquals(new ImportDeduplicationService.DuplicateStatus(true, false),
+                service.duplicateStatus(message("source-1", "uid:13", id, changed), target));
+    }
+
+    @Test
+    void nativeKeyReplayWithChangedBytesCannotAuthorizeCleanup() {
+        var service = service();
+        var target = destination("user-destination:7", "first@example.com");
+        var first = message("source-1", "source-1:uid:10", "original");
+        var changed = message("source-1", "source-1:uid:10", "changed");
+        service.recordImport(first, target, new MailImportResponse("dest-1", "thread-1"));
+
+        assertEquals(new ImportDeduplicationService.DuplicateStatus(true, true),
+                service.duplicateStatus(changed, target));
     }
 
     @Test
@@ -128,16 +183,12 @@ class ImportDeduplicationServiceTest {
                 sourceMessageKey,
                 Optional.of("<" + messageId + ">"),
                 Instant.parse("2026-04-06T00:00:00Z"),
-                Optional.of("INBOX"),
-                44L,
-                10L,
-                "uidl-10",
                 raw);
     }
 
     private byte[] rawMessage(String messageId, String body) {
         return ("Subject: test\r\nMessage-ID: <" + messageId + ">\r\n\r\n" + body)
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                .getBytes(StandardCharsets.UTF_8);
     }
 
     private ImapAppendDestinationTarget destination(String subjectKey, String username) {
@@ -160,29 +211,6 @@ class ImportDeduplicationServiceTest {
         private final List<ImportedMessage> importedMessages = new ArrayList<>();
 
         @Override
-        public boolean existsBySourceMessageKey(String destinationIdentityKey, String sourceAccountId, String sourceMessageKey) {
-            return importedMessages.stream().anyMatch(message ->
-                    destinationIdentityKey.equals(message.destinationIdentityKey)
-                            && sourceAccountId.equals(message.sourceAccountId)
-                            && sourceMessageKey.equals(message.sourceMessageKey));
-        }
-
-        @Override
-        public boolean existsByRawSha256(String destinationIdentityKey, String rawSha256) {
-            return importedMessages.stream().anyMatch(message ->
-                    destinationIdentityKey.equals(message.destinationIdentityKey)
-                            && rawSha256.equals(message.rawSha256));
-        }
-
-        @Override
-        public boolean existsByMessageIdHeader(String destinationIdentityKey, String sourceAccountId, String messageIdHeader) {
-            return importedMessages.stream().anyMatch(message ->
-                    destinationIdentityKey.equals(message.destinationIdentityKey)
-                            && sourceAccountId.equals(message.sourceAccountId)
-                            && messageIdHeader.equals(message.messageIdHeader));
-        }
-
-        @Override
         public Optional<ImportedMessage> findBySourceMessageKey(
                 String destinationIdentityKey,
                 String sourceAccountId,
@@ -199,18 +227,6 @@ class ImportDeduplicationServiceTest {
             return importedMessages.stream().filter(message ->
                     destinationIdentityKey.equals(message.destinationIdentityKey)
                             && rawSha256.equals(message.rawSha256))
-                    .findFirst();
-        }
-
-        @Override
-        public Optional<ImportedMessage> findByMessageIdHeader(
-                String destinationIdentityKey,
-                String sourceAccountId,
-                String messageIdHeader) {
-            return importedMessages.stream().filter(message ->
-                    destinationIdentityKey.equals(message.destinationIdentityKey)
-                            && sourceAccountId.equals(message.sourceAccountId)
-                            && messageIdHeader.equals(message.messageIdHeader))
                     .findFirst();
         }
 

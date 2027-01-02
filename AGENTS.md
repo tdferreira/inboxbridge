@@ -20,6 +20,7 @@ Standing instructions for future agents working in this repository.
 - A semantic commit subject line.
 - A detailed commit body summarizing the relevant changes introduced across all current uncommitted changes.
 - Enough detail that a teammate can understand the overall scope of the pending commit without re-reading the diff.
+- Credit the reporter of every reported issue in the fix documentation and in the proposed and actual commit message. Use a `Reported-by: @handle` trailer for each reporter, respect requests for anonymity and keep private contact details out of Git.
 
 ## AI agent routing
 

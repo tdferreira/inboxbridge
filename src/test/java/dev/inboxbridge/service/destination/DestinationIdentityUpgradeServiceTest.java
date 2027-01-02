@@ -45,6 +45,10 @@ class DestinationIdentityUpgradeServiceTest {
         ImportedMessage importedMessage = new ImportedMessage();
         importedMessage.destinationKey = "user-destination:7";
         importedMessage.destinationIdentityKey = "user-destination:7";
+        importedMessage.sourceAccountId = source.emailAccountId;
+        importedMessage.sourceMessageKey = "uid:10";
+        importedMessage.rawSha256 = "sha-1";
+        importedMessage.messageIdHeader = "shared@example.test";
 
         SourcePollingState pollingState = new SourcePollingState();
         pollingState.sourceId = "source-1";
@@ -75,10 +79,19 @@ class DestinationIdentityUpgradeServiceTest {
                 "secret",
                 "Imported");
 
+        ImportedMessage modern = new ImportedMessage();
+        modern.destinationKey = importedMessage.destinationKey;
+        modern.destinationIdentityKey = DestinationIdentityKeys.forTarget(currentTarget);
+        modern.sourceAccountId = source.emailAccountId;
+        modern.sourceMessageKey = "uid:11";
+        modern.rawSha256 = "sha-2";
+        modern.messageIdHeader = importedMessage.messageIdHeader;
+        var imports = new FakeImportedMessageRepository(new ArrayList<>(List.of(importedMessage, modern)));
+
         DestinationIdentityUpgradeService service = new DestinationIdentityUpgradeService();
         service.appUserRepository = new FakeAppUserRepository(List.of(user));
         service.userEmailAccountRepository = new FakeUserEmailAccountRepository(List.of(source));
-        service.importedMessageRepository = new FakeImportedMessageRepository(List.of(importedMessage));
+        service.importedMessageRepository = imports;
         service.sourcePollingStateRepository = new FakeSourcePollingStateRepository(List.of(pollingState));
         service.sourceImapCheckpointRepository = new FakeSourceImapCheckpointRepository(List.of(imapCheckpoint));
         service.userMailDestinationConfigService = new FakeUserMailDestinationConfigService(Map.of(7L, currentTarget));
@@ -88,6 +101,7 @@ class DestinationIdentityUpgradeServiceTest {
         service.reconcileLegacyDestinationIdentityState();
 
         String expectedIdentity = DestinationIdentityKeys.forTarget(currentTarget);
+        assertEquals(List.of(importedMessage, modern), imports.listAll());
         assertEquals(expectedIdentity, importedMessage.destinationIdentityKey);
         assertEquals(expectedIdentity, pollingState.imapCheckpointDestinationKey);
         assertEquals(expectedIdentity, pollingState.popCheckpointDestinationKey);
@@ -358,14 +372,6 @@ class DestinationIdentityUpgradeServiceTest {
             return importedMessages.stream().anyMatch(message ->
                     destinationIdentityKey.equals(message.destinationIdentityKey)
                             && rawSha256.equals(message.rawSha256));
-        }
-
-        @Override
-        public boolean existsByMessageIdHeader(String destinationIdentityKey, String sourceAccountId, String messageIdHeader) {
-            return importedMessages.stream().anyMatch(message ->
-                    destinationIdentityKey.equals(message.destinationIdentityKey)
-                            && sourceAccountId.equals(message.sourceAccountId)
-                            && messageIdHeader.equals(message.messageIdHeader));
         }
 
         @Override
